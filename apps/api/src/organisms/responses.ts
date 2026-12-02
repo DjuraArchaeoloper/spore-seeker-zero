@@ -41,7 +41,7 @@ export function toPublicOrganism(
 
 /** Public/read queries should never surface pending or abandoned births. */
 export const publicOrganismFilter: {
-  $or: Array<{ status: string } | { status: { $exists: false } }>;
+  $or: Array<{ status: typeof ORGANISM_STATUS.finalized } | { status: { $exists: false } }>;
 } = {
   $or: [
     { status: ORGANISM_STATUS.finalized },

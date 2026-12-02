@@ -22,7 +22,7 @@
     "@solana/web3.js": "1.99.0",
     "@spore/core-wasm": "0.1.0",
     "@spore/shared": "0.1.0",
-    "mongoose": "9.0.1",
+    "mongoose": "9.13.1",
     "next": "16.5.0",
     "opentype.js": "^2.0.0",
     "react": "19.2.3",

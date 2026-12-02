@@ -22,7 +22,7 @@ export function isFinalizedOrganismStatus(
 }
 
 export const finalizedOrganismFilter: {
-  $or: Array<{ status: string } | { status: { $exists: false } }>;
+  $or: Array<{ status: typeof ORGANISM_STATUS.finalized } | { status: { $exists: false } }>;
 } = {
   $or: [
     { status: ORGANISM_STATUS.finalized },

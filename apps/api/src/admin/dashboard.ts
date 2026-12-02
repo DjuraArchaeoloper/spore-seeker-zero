@@ -133,11 +133,13 @@ export async function getOverview() {
 export async function listRewardLedger(search: URLSearchParams) {
   await connectToDatabase();
   const campaignId = search.get("campaignId") ?? "";
-  const status = search.get("status") ?? "";
-  const role = search.get("role") ?? "";
+  const statusInput = search.get("status");
+  const roleInput = search.get("role");
+  const status = SKR_PAYOUT_STATUSES.find((value) => value === statusInput);
+  const role = SKR_REWARD_ROLES.find((value) => value === roleInput);
   if (campaignId && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(campaignId)) throw new Error("Invalid campaign filter.");
-  if (status && !SKR_PAYOUT_STATUSES.includes(status as typeof SKR_PAYOUT_STATUSES[number])) throw new Error("Invalid status filter.");
-  if (role && !SKR_REWARD_ROLES.includes(role as typeof SKR_REWARD_ROLES[number])) throw new Error("Invalid role filter.");
+  if (statusInput && !status) throw new Error("Invalid status filter.");
+  if (roleInput && !role) throw new Error("Invalid role filter.");
   const filter = {
     ...(campaignId ? { campaignId } : {}),
     ...(status ? { payoutStatus: status } : {}),
