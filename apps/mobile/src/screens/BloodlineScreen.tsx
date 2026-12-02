@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native";
 
-import type { BloodlineResponse } from "../auth/api";
+import type { BloodlineResponse, PublicOrganism } from "../auth/api";
 import { AppText } from "../components/AppText";
 import { Screen } from "../components/Screen";
 import { SoftTextScrim } from "../components/SoftTextScrim";
@@ -23,7 +23,7 @@ type BloodlineMoment = {
 type OrganismRecord = Record<string, unknown>;
 
 type LineageEntry = {
-  organism: unknown;
+  organism: PublicOrganism;
   isCurrent: boolean;
   sourceIndex: number;
 };
@@ -290,6 +290,7 @@ export function BloodlineScreen({
                       ]}
                     >
                       {detailLabel}
+                      {entry.organism.habitat?.state === "assigned" ? ` · ${entry.organism.habitat.pool.label}` : ""}
                     </AppText>
                   </View>
                 </View>
@@ -342,7 +343,10 @@ export function BloodlineScreen({
                     </View>
                     <View style={styles.bloodlineChildCopy}>
                       <AppText style={styles.bloodlineChildNumber}>{formatOrganismNumber(child)}</AppText>
-                      <AppText style={styles.bloodlineChildGeneration}>{formatGeneration(child)}</AppText>
+                      <AppText numberOfLines={1} style={styles.bloodlineChildGeneration}>
+                        {formatGeneration(child)}
+                        {child.habitat?.state === "assigned" ? ` · ${child.habitat.pool.label}` : ""}
+                      </AppText>
                     </View>
                   </View>
                 );

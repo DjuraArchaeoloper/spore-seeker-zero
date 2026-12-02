@@ -1,3 +1,5 @@
+import type { OrganismHabitat } from "@spore/shared";
+
 export type SiwsPayload = {
   domain: string;
   statement: string;
@@ -40,6 +42,7 @@ export type PublicOrganism = {
   parentOrganismPda: string | null;
   bornAt: string;
   coreAsset: string;
+  habitat?: OrganismHabitat;
 };
 
 export type BloodlineResponse = {
@@ -55,6 +58,7 @@ export type SpeciesResponse = {
   population: number;
   deepestGeneration: number;
   seekerZero: PublicOrganism | null;
+  observedHabitats?: { count: number; capped: boolean };
 };
 
 export type SpeciesMapRegion = {
@@ -264,6 +268,13 @@ export async function getOutbreak(token: string) {
   );
 
   return (await response.json()) as OutbreakResponse;
+}
+
+export async function fetchHabitatReading(number: string, signal: AbortSignal) {
+  const query = new URLSearchParams({ view: "reading", specimen: number });
+  const response = await sporeFetch(`/api/habitats?${query}`, { signal }, "Habitat unavailable.");
+  const body = await response.json() as { habitat: OrganismHabitat | null };
+  return body.habitat;
 }
 
 function getApiBaseUrl() {

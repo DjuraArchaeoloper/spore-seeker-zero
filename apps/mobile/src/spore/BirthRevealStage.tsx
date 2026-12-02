@@ -28,6 +28,7 @@ import { OrganismRenderer } from "../components/organism/OrganismRenderer";
 import { SporeLoader } from "../components/SporeLoader";
 import { tokens } from "../design/tokens";
 import type { Organism } from "./chain";
+import { useHabitatReading } from "./useHabitatReading";
 
 const MIXING_SEQUENCE_DURATION_MS = 3600;
 const FINAL_REVEAL_DURATION_MS = 2700;
@@ -261,6 +262,7 @@ export function BirthRevealStage({
   onComplete: (payload: BirthRevealPayload) => void;
 }) {
   const { height, width } = useWindowDimensions();
+  const habitat = useHabitatReading(newborn.organismNumber, newborn.habitat, false);
   const mixingProgress = useSharedValue(0);
   const birthProgress = useSharedValue(0);
   const reduceMotion = useReduceMotion();
@@ -366,7 +368,11 @@ export function BirthRevealStage({
           progress={birthProgress}
           size={finalCreatureSize}
         />
-        <FinalBirthText newborn={newborn} progress={birthProgress} />
+        <FinalBirthText
+          newborn={newborn}
+          progress={birthProgress}
+          habitatLabel={habitat?.state === "assigned" ? habitat.pool.label : undefined}
+        />
       </View>
     </RevealShell>
   );
@@ -796,9 +802,11 @@ function FinalBirthGlow({
 
 function FinalBirthText({
   newborn,
+  habitatLabel,
   progress,
 }: {
   newborn: Organism;
+  habitatLabel?: string;
   progress: SharedValue<number>;
 }) {
   const { height } = useWindowDimensions();
@@ -861,6 +869,11 @@ function FinalBirthText({
         >
           {identity}
         </AppText>
+        {habitatLabel ? (
+          <AppText numberOfLines={1} style={styles.birthIdentity} variant="metadata">
+            HABITAT FOUND · {habitatLabel}
+          </AppText>
+        ) : null}
       </Animated.View>
     </View>
   );

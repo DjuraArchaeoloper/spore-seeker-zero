@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import { Host, Icon } from "@expo/ui";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { SEEKER_ZERO_GENOME_HEX, type GenomeInput } from "@spore/shared";
+import { SEEKER_ZERO_GENOME_HEX, type GenomeInput, type OrganismHabitat } from "@spore/shared";
 
 import { AppText } from "../components/AppText";
 import { AUTH_LOGOUT_TOP_RESERVE } from "../components/AuthenticatedLogoutControl";
+import { HabitatNote } from "../components/organism/HabitatNote";
 import { OrganismRenderer } from "../components/organism/OrganismRenderer";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { QuietAction } from "../components/QuietAction";
@@ -15,6 +16,7 @@ import {
   OrganismShareCard,
 } from "../components/share/OrganismShareCard";
 import { tokens } from "../design/tokens";
+import { useHabitatReading } from "../spore/useHabitatReading";
 import { shareOrganismCard } from "../spore/shareOrganism";
 
 const ORIGIN_LOCATION_ICON = Icon.select({
@@ -39,6 +41,7 @@ export type SpecimenOrganism = {
   organismNumber: string;
   generation: number;
   genome: GenomeInput;
+  habitat?: OrganismHabitat;
 };
 
 export const canonicalOrigin: SpecimenOrganism = {
@@ -129,11 +132,6 @@ export function SpecimenScreen({
   const [shareError, setShareError] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
   const compact = height < 740;
-  const organismSize = Math.min(
-    stageSize.width * SPECIMEN_LAYOUT.creatureScale,
-    // Math.max(0, stageSize.height - 8),
-    SPECIMEN_LAYOUT.creatureMaxSize,
-  );
   const horizontalScale = Math.min((width - insets.left - insets.right) / 390, 1.15);
   const topSpace = Math.max(
     insets.top + (compact ? 24 : height * SPECIMEN_LAYOUT.metaTopRatio),
@@ -141,6 +139,12 @@ export function SpecimenScreen({
   );
   const bottomSpace = Math.max(8, compact ? 24 : Math.min(height * SPECIMEN_LAYOUT.footerBottomRatio, 64));
   const specimen = organism ?? (previewOrigin ? canonicalOrigin : null);
+  const habitat = useHabitatReading(specimen?.organismNumber ?? "0", specimen?.habitat, true);
+  const organismSize = Math.min(
+    stageSize.width * SPECIMEN_LAYOUT.creatureScale,
+    habitat ? stageSize.height * 1.42 : SPECIMEN_LAYOUT.creatureMaxSize,
+    SPECIMEN_LAYOUT.creatureMaxSize,
+  );
   const shareCardKey = specimen
     ? `${specimen.organismNumber}:${specimen.generation}:${String(specimen.genome)}`
     : null;
@@ -249,7 +253,11 @@ export function SpecimenScreen({
         }}
       >
         {organismSize > 0 ? (
-          <OrganismRenderer genome={specimen.genome} size={organismSize} />
+          <OrganismRenderer
+            genome={specimen.genome}
+            size={organismSize}
+            observation={habitat?.state === "assigned" ? habitat.current : null}
+          />
         ) : null}
       </View>
 
@@ -271,6 +279,7 @@ export function SpecimenScreen({
           <AppText maxFontSizeMultiplier={1.2} numberOfLines={1} style={styles.subtitle} variant="metadata">
             {designation.subtitle}
           </AppText>
+          <HabitatNote key={specimen.organismNumber} habitat={habitat} />
           {onRecordBirthLocation ? (
             <Pressable
               accessibilityLabel="Add origin location"

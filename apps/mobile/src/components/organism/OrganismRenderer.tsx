@@ -35,9 +35,11 @@ import {
   createOrganismRenderPlan,
   createPresenceGlowPlan,
   genomeToHex,
+  habitatExpression,
   phenotypeFromGenome,
   validateGenomeBytes,
   type GenomeInput,
+  type HabitatObservation,
   type OrganismPoint,
   type OrganismRenderPlan,
   type OrganismRenderTransform,
@@ -54,6 +56,7 @@ import { SHOW_MOUSTACHE } from "../../config/organism";
 
 type OrganismRendererProps = {
   genome: GenomeInput;
+  observation?: HabitatObservation | null;
   size?: number;
   animated?: boolean;
   onStillImageReady?: () => void;
@@ -110,6 +113,7 @@ function OrganismRendererCore({
   animated = true,
   genome,
   onStillImageReady,
+  observation,
   size = 440,
   style,
   includeMoustache,
@@ -156,6 +160,11 @@ function OrganismRendererCore({
   });
   const reduceMotion = useReduceMotion();
   const motionEnabled = animated && !reduceMotion;
+  const expression = habitatExpression(animated ? observation ?? null : null);
+  const hasObservation = expression.state !== "unavailable";
+  const membraneScale = hasObservation ? 1 + (expression.membrane - 0.5) * 0.12 : 1;
+  const pulsePeriod = phenotype.motion.periodMs * (hasObservation ? 1.25 - expression.pulse * 0.5 : 1);
+  const stressFactor = hasObservation ? 0.85 + expression.stress * 0.5 : 1;
   const driftXPhase = useSharedValue(IDLE_DRIFT_X_PHASE);
   const driftYPhase = useSharedValue(IDLE_DRIFT_Y_PHASE);
   const breathPhase = useSharedValue(IDLE_BREATH_PHASE);
@@ -208,7 +217,7 @@ function OrganismRendererCore({
     );
     breathPhase.value = createIdlePhaseLoop(
       IDLE_BREATH_PHASE,
-      phenotype.motion.periodMs * IDLE_BREATH_PERIOD_MULTIPLIER
+      pulsePeriod * IDLE_BREATH_PERIOD_MULTIPLIER
     );
     swayPhase.value = createIdlePhaseLoop(
       IDLE_SWAY_PHASE,
@@ -221,7 +230,7 @@ function OrganismRendererCore({
       cancelAnimation(breathPhase);
       cancelAnimation(swayPhase);
     };
-  }, [breathPhase, driftXPhase, driftYPhase, motionEnabled, phenotype.motion.periodMs, swayPhase]);
+  }, [breathPhase, driftXPhase, driftYPhase, motionEnabled, phenotype.motion.periodMs, pulsePeriod, swayPhase]);
 
   const organismMotion = useAnimatedStyle(() => {
     const driftXWave = motionEnabled ? Math.sin(driftXPhase.value * TWO_PI) : 0;
@@ -236,12 +245,12 @@ function OrganismRendererCore({
       transform: [
         { translateX: driftXWave * rootFloatPx * IDLE_DRIFT_X_AMPLITUDE_MULTIPLIER },
         { translateY: driftYWave * rootFloatPx * IDLE_DRIFT_Y_AMPLITUDE_MULTIPLIER },
-        { rotate: `${swayWave * Math.min(rootSwayRad, swayAmplitudeRad)}rad` },
-        { scaleX: breathScaleX },
+        { rotate: `${swayWave * Math.min(rootSwayRad, swayAmplitudeRad) * stressFactor}rad` },
+        { scaleX: breathScaleX * membraneScale },
         { scaleY: breathScaleY }
       ]
     };
-  }, [breathScaleAmplitude, motionEnabled, rootFloatPx, rootSwayRad, swayAmplitudeRad]);
+  }, [breathScaleAmplitude, membraneScale, motionEnabled, rootFloatPx, rootSwayRad, stressFactor, swayAmplitudeRad]);
 
   return (
     <Animated.View
@@ -264,8 +273,27 @@ function OrganismRendererCore({
             }
           ]}
         >
-          <PresenceGlow size={rendererSize} />
+          <Group opacity={hasObservation ? 0.58 + expression.glow * 0.42 : 1}>
+            <PresenceGlow size={rendererSize} />
+          </Group>
           <Image fit="fill" height={rendererSize} image={flattenedImage} width={rendererSize} x={0} y={0} />
+          {hasObservation && images.surface ? (
+            <Group
+              opacity={expression.surface * 0.12}
+              origin={toSkiaPoint(displayRenderPlan.center)}
+              transform={toSkiaTransforms(displayRenderPlan.biologicalTransform)}
+              blendMode="screen"
+            >
+              <Group
+                origin={toSkiaPoint(displayRenderPlan.center)}
+                transform={toSkiaTransforms(displayRenderPlan.internalFilamentTransform)}
+              >
+                <Image fit="fill" height={rendererSize} image={images.surface} width={rendererSize} x={0} y={0}>
+                  <ColorMatrix matrix={filamentMatrix} />
+                </Image>
+              </Group>
+            </Group>
+          ) : null}
         </Canvas>
       ) : null}
     </Animated.View>

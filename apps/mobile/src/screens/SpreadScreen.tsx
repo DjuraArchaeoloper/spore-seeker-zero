@@ -171,6 +171,11 @@ export function SpreadScreen({
             {population === null ? "-" : formatPopulation(population)}
           </AppText>
           <AppText style={styles.populationLabel}>GLOBAL POPULATION</AppText>
+          {species.observedHabitats ? (
+            <AppText style={styles.populationLabel}>
+              {formatPopulation(species.observedHabitats.count)}{species.observedHabitats.capped ? "+" : ""} OBSERVED SOLANA HABITATS
+            </AppText>
+          ) : null}
         </View>
 
         <View style={styles.section}>

@@ -41,6 +41,7 @@ export type Organism = {
   parentOrganism: PublicKey | null;
   generation: number;
   genome: Uint8Array;
+  habitat?: PublicOrganism["habitat"];
   bornAt: number;
   nextSporeAt: number;
   activeSporeCommitment: Uint8Array;
@@ -171,6 +172,7 @@ export function organismFromPublic(
       : null,
     generation: organism.generation,
     genome: hexToBytes(organism.genome, 16),
+    habitat: organism.habitat,
     bornAt: unixFromIso(organism.bornAt),
     nextSporeAt: unixFromIso(reproduction?.nextSporeAt ?? organism.bornAt),
     activeSporeCommitment: reproduction?.activeSporeCommitment
