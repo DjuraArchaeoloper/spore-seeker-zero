@@ -54,6 +54,7 @@ import { getSporeServerAuthorityKeypair } from "./serverAuthority";
 import { getVerifiedSolanaConnection } from "./solanaConnection";
 import { getCanonicalSpecies } from "./species";
 import { getSporeProgramId } from "../env";
+import { scheduleHabitats } from "../symbiosis/store";
 
 /**
  * After verified settlement: finalize Core birth certificate, then Mongo organism.
@@ -78,6 +79,7 @@ export async function finalizeClaimBirth(input: {
     });
   }
 
+  scheduleHabitats([organism]);
   return organism;
 }
 

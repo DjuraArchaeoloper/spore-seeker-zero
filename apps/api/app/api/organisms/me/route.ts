@@ -8,6 +8,8 @@ import {
 } from "../../../../src/organisms/responses";
 import { ensureReproductionFields } from "../../../../src/spore/organismState";
 
+import { loadHabitats } from "../../../../src/symbiosis/store";
+
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
@@ -40,11 +42,13 @@ export async function GET(request: Request) {
         }).lean()
       : null;
 
+    const habitats = await loadHabitats([organism]);
+
     // Owner-private reproduction fields for active QR / cooldown UX.
     // Commitment is never a plaintext secret.
     return jsonOk({
       organism: {
-        ...toPublicOrganism(normalized, parent),
+        ...toPublicOrganism(normalized, parent, habitats.get(organism.organismPda)),
         nextSporeAt: normalized.nextSporeAt.toISOString(),
         activeSporeCommitment: normalized.activeSporeCommitment,
         activeSporeExpiresAt: normalized.activeSporeExpiresAt.toISOString()

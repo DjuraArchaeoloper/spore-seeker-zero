@@ -1,3 +1,4 @@
+import type { OrganismHabitat } from "@spore/shared";
 import { ORGANISM_STATUS } from "../models/OrganismIndex";
 import type { OrganismIndex } from "../models/OrganismIndex";
 
@@ -15,7 +16,8 @@ type OrganismLike = Pick<
 
 export function toPublicOrganism(
   organism: OrganismLike,
-  parent?: Pick<OrganismIndex, "organismPda" | "organismNumber"> | null
+  parent?: Pick<OrganismIndex, "organismPda" | "organismNumber"> | null,
+  habitat?: OrganismHabitat
 ) {
   return {
     // organismPda is a logical identity string (compat), not proof of an on-chain account.
@@ -32,7 +34,8 @@ export function toPublicOrganism(
       : null,
     parentOrganismPda: organism.parentOrganismPda,
     bornAt: organism.bornAt.toISOString(),
-    coreAsset: organism.coreAsset
+    coreAsset: organism.coreAsset,
+    ...(habitat ? { habitat } : {})
   };
 }
 

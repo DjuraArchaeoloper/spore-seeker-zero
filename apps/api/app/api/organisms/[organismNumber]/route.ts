@@ -1,4 +1,5 @@
 import { connectToDatabase } from "../../../../src/db/mongoose";
+import { rateLimit } from "../../../../src/http/rateLimit";
 import { jsonError, jsonOk } from "../../../../src/http/responses";
 import { OrganismIndexModel } from "../../../../src/models/OrganismIndex";
 import { normalizeOrganismNumber } from "../../../../src/organisms/identifiers";
@@ -6,6 +7,8 @@ import {
   publicOrganismFilter,
   toPublicOrganism
 } from "../../../../src/organisms/responses";
+
+import { loadHabitats } from "../../../../src/symbiosis/store";
 
 export const runtime = "nodejs";
 
@@ -15,7 +18,9 @@ type RouteContext = {
   }>;
 };
 
-export async function GET(_request: Request, context: RouteContext) {
+export async function GET(request: Request, context: RouteContext) {
+  const limited = rateLimit(request, { keyPrefix: "organism:public", limit: 90, windowMs: 60_000 });
+  if (limited) return limited;
   try {
     await connectToDatabase();
 
@@ -63,12 +68,14 @@ export async function GET(_request: Request, context: RouteContext) {
       deepestDescendant?.generation ?? organism.generation
     );
 
+    const habitats = await loadHabitats([organism, ...directChildren.slice(0, 32), ...ancestors.slice(-31).reverse()]);
+
     return jsonOk({
-      organism: toPublicOrganism(organism, parent),
+      organism: toPublicOrganism(organism, parent, habitats.get(organism.organismPda)),
       ancestors: ancestors.map((ancestor, index) =>
-        toPublicOrganism(ancestor, index === 0 ? null : ancestors[index - 1])
+        toPublicOrganism(ancestor, index === 0 ? null : ancestors[index - 1], habitats.get(ancestor.organismPda))
       ),
-      directChildren: directChildren.map((child) => toPublicOrganism(child, organism)),
+      directChildren: directChildren.map((child) => toPublicOrganism(child, organism, habitats.get(child.organismPda))),
       totalDescendants,
       directChildrenCount: directChildren.length,
       deepestDescendantGeneration

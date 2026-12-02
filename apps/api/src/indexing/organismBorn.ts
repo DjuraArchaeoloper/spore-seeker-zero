@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { scheduleHabitats, type HabitatBirth } from "../symbiosis/store";
 
 import { PublicKey } from "@solana/web3.js";
 
@@ -96,6 +97,7 @@ export async function indexHeliusRawTransactions(
     outbreakFailed: 0
   };
 
+  const habitatBirths: HabitatBirth[] = [];
   for (const transaction of transactions) {
     const events = extractOrganismBornEvents(transaction, sporeProgramId);
 
@@ -105,7 +107,7 @@ export async function indexHeliusRawTransactions(
     }
 
     for (const candidate of events) {
-      const indexed = await indexOrganismBorn(candidate);
+      const indexed = await indexOrganismBorn(candidate, habitatBirths);
 
       if (indexed.indexStatus === "duplicate") {
         result.duplicates += 1;
@@ -123,6 +125,7 @@ export async function indexHeliusRawTransactions(
     }
   }
 
+  scheduleHabitats(habitatBirths);
   return result;
 }
 
@@ -280,7 +283,10 @@ function decodeOrganismBornEvent(
   return event;
 }
 
-async function indexOrganismBorn(candidate: CandidateEvent): Promise<IndexOrganismBornResult> {
+async function indexOrganismBorn(
+  candidate: CandidateEvent,
+  habitatBirths: HabitatBirth[],
+): Promise<IndexOrganismBornResult> {
   const ancestorContext = await deriveAncestorContext(candidate.event);
   const indexedAt = new Date();
   const document = {
@@ -310,6 +316,7 @@ async function indexOrganismBorn(candidate: CandidateEvent): Promise<IndexOrgani
   if (existing) {
     assertCanonicalMatch(existing, document);
     await ensureDescendantCountersForBirth(existing);
+    if (habitatBirths.length < 24) habitatBirths.push(existing);
     return {
       indexStatus: "duplicate",
       outbreakStatus: await scoreOutbreakBirth(existing)
@@ -319,6 +326,7 @@ async function indexOrganismBorn(candidate: CandidateEvent): Promise<IndexOrgani
   try {
     await OrganismIndexModel.create(document);
     await ensureDescendantCountersForBirth(document);
+    if (habitatBirths.length < 24) habitatBirths.push(document);
     return {
       indexStatus: "indexed",
       outbreakStatus: await scoreOutbreakBirth(document)
@@ -336,6 +344,7 @@ async function indexOrganismBorn(candidate: CandidateEvent): Promise<IndexOrgani
 
     assertCanonicalMatch(duplicate, document);
     await ensureDescendantCountersForBirth(duplicate);
+    if (habitatBirths.length < 24) habitatBirths.push(duplicate);
     return {
       indexStatus: "duplicate",
       outbreakStatus: await scoreOutbreakBirth(duplicate)

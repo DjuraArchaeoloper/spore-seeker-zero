@@ -36,6 +36,16 @@ type CriticalIndex = {
 
 const criticalIndexes: CriticalIndex[] = [
   {
+    collectionName: "habitat_catalogues",
+    key: { scope: 1, publishedAt: 1 },
+    options: { name: "scope_1_publishedAt_1" },
+  },
+  {
+    collectionName: "organism_indices",
+    key: { status: 1, identityNamespaceProgramId: 1, bornAt: 1, _id: 1 },
+    options: { name: "habitat_finalized_birth_scan" },
+  },
+  {
     collectionName: "organism_indices",
     key: { organismPda: 1 },
     options: { name: "organismPda_1", unique: true },
