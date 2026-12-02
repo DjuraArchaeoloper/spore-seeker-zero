@@ -10,7 +10,7 @@ import { habitatConfig, loadHabitats, QUERY_LIMIT } from "../../../src/symbiosis
 
 export const runtime = "nodejs";
 
-const FIELDS = "organismPda organismNumber parentOrganismPda generation bornAt status coreAsset transactionSignature identityNamespaceProgramId";
+const FIELDS = "organismPda organismNumber parentOrganismPda generation genome bornAt status coreAsset transactionSignature identityNamespaceProgramId";
 const RECENT_LIMIT = 10;
 const CHILDREN_LIMIT = 12;
 
@@ -18,7 +18,8 @@ export async function GET(request: Request) {
   const limited = rateLimit(request, { keyPrefix: "habitats", limit: 45, windowMs: 60_000 });
   if (limited) return limited;
 
-  const raw = new URL(request.url).searchParams.get("specimen");
+  const query = new URL(request.url).searchParams;
+  const raw = query.get("specimen");
   const number = raw && raw.length <= 20 ? normalizeOrganismNumber(raw) : null;
   if (raw !== null && number === null) return jsonError(400, "bad_request", "Invalid specimen number.");
 
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
     await connectToDatabase();
     const chain = getSolanaCluster();
     const config = habitatConfig();
-    if (new URL(request.url).searchParams.get("view") === "reading") {
+    if (query.get("view") === "reading") {
       if (number === null) return jsonError(400, "bad_request", "Specimen number required.");
       const organism = await OrganismIndexModel.findOne({ organismNumber: number, ...publicOrganismFilter })
         .select(FIELDS).setOptions(QUERY_LIMIT).lean();
@@ -69,7 +70,7 @@ export async function GET(request: Request) {
     return jsonOk({
       chain,
       specimens: recent.map(summarize),
-      selected: selected ? summarize(selected) : null,
+      selected: selected ? { ...summarize(selected), genome: selected.genome } : null,
       parent: parent ? summarize(parent) : null,
       children: children.map(summarize),
     } satisfies ObservatoryResponse);

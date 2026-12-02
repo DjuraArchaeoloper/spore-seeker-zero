@@ -410,3 +410,27 @@ The product is the species itself:
 > **one organism → one spore → one new Seeker → one growing bloodline**
 
 **It started with Seeker Zero.**
+## Symbiosis · Long Tail Consumer Apps entry
+
+Symbiosis is the feature added for the December 2026 Long Tail build window.
+A finalized SPØR birth can discover a Solana liquidity pool as its habitat.
+The mobile specimen breathes and glows with the latest pool observation. The
+read-only observatory at `/symbiosis` opens the same organism and bloodline
+without a Seeker or a wallet.
+
+### How CoinGecko API is used
+
+The API builds a daily catalogue of young Solana pools from CoinGecko Megafilter
+and refreshes tracked pools in batches. Reserves, volume, swaps, absolute price
+movement and age shape the creature's presentation. Baseline and current readings
+have distinct timestamps and linked CoinGecko attribution.
+
+### How Solana is used
+
+Mobile reproduction uses SGT identity and a confirmed Solana settlement to create
+a frozen Metaplex Core birth certificate. The SPØR server finalizes the genome
+and bloodline. Symbiosis tracks real Solana pools and records the habitat
+association in MongoDB.
+
+See [the Symbiosis runbook](docs/SYMBIOSIS.md) for local setup, verification,
+the demo sequence and submission checklist.

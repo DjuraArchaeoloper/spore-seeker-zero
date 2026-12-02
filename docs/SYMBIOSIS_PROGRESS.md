@@ -1,9 +1,30 @@
-# Symbiosis implementation
+# Symbiosis implementation progress
 
-- [x] Read the mission and current doctrine, resolve the feature branch and check CoinGecko connectivity. One authenticated ping returned HTTP 200 on 2 Dec 2026.
-- [x] Ship bounded discovery, immutable daily catalogues, post-finalization assignment and read APIs. Provider/parser/hash/expression fixture tests pass.
-- [ ] Connect mobile specimen, reveal and bloodline to the existing art and API.
-- [ ] Build the read-only judge observatory using finalized organisms.
-- [ ] Verify and document rollout, demo and submission.
+The writable checkout is `/workspace/symbiosis`, tracking
+`origin/feat/symbiosis`. The original checkout's Git metadata is read-only.
 
-The original workspace has read-only Git metadata. The writable feature checkout lives at `/workspace/symbiosis`.
+- [x] Read the mission and doctrine, inspect both birth paths and verify the
+  Long Tail rules and CoinGecko endpoint documentation. The single
+  authenticated CoinGecko ping returned HTTP 200 on 2 Dec 2026.
+- [x] Implement bounded discovery, immutable daily catalogues, separate
+  observations, post-finalization assignment and protected reconciliation.
+- [x] Connect mobile Specimen, Birth Reveal, Bloodline and Spread. Shape
+  presentation using the existing creature art and flattened render cache.
+- [x] Implement the read-only `/symbiosis` observatory with selectable
+  finalized specimens, bloodlines, baseline/current and source timestamps.
+- [x] Run provider fixtures, local Mongo concurrency and outage recovery,
+  shared genome/render tests, API and web builds, mobile typecheck and an
+  Android Expo export. Built API smoke covered pending exclusion,
+  unauthenticated confirm, Outbreak and deterministic NFT PNG output. Headless
+  Chromium exercised the desktop and 390px layouts, decoded creature assets,
+  baseline/latest toggle, parent navigation and reduced motion.
+- [x] Update Next.js and Mongoose and refresh two transitive tooling
+  dependencies. The final npm audit returned zero critical advisories and
+  retained ten high and twenty moderate advisories in existing dependencies.
+  The API still uses its existing Sharp version for stable NFT output.
+- [ ] Verify a live eligible catalogue and a genuine devnet birth on an
+  authorized environment. Physical Seeker QA and public submission remain
+  rollout steps. See [the runbook](SYMBIOSIS.md).
+
+Resume with `git status --short --branch` and the runbook verification commands.
+The local fixture MongoDB has no chain credentials or funds.

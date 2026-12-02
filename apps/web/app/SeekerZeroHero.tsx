@@ -1,31 +1,46 @@
 import type { CSSProperties } from "react";
+import Image from "next/image";
 import {
   createOrganismRenderModel,
   ORGANISM_RUNTIME_CANVAS,
   SEEKER_ZERO_GENOME,
   type OrganismRenderTransform,
+  type OrganismRenderModel,
+  type CreatureLayer,
   type SensoryNodeRenderPlan
 } from "@spore/shared";
 import { SEEKER_ZERO_CREATURE_WEB_ASSETS, type WebImageAsset } from "@spore/shared/web-assets";
 
-const model = createOrganismRenderModel(SEEKER_ZERO_GENOME, ORGANISM_RUNTIME_CANVAS.width);
-const plan = model.plan;
-const layers = SEEKER_ZERO_CREATURE_WEB_ASSETS.layers;
-const moustache = SEEKER_ZERO_CREATURE_WEB_ASSETS.moustache;
+const seekerZeroModel = createOrganismRenderModel(SEEKER_ZERO_GENOME, ORGANISM_RUNTIME_CANVAS.width);
 
 export function SeekerZeroHero() {
   return (
     <figure className="seekerZeroFigure">
-      <div className="organismLight" aria-hidden="true" />
-      <div
-        className="organismComposite"
-        role="img"
-        aria-label="Seeker Zero, the first SPØR organism"
-      >
-        <div
-          className="organismBiology"
-          style={{ transform: cssTransform(plan.biologicalTransform) }}
-        >
+      <CreaturePortrait
+        label="Seeker Zero, the first SPØR organism"
+        model={seekerZeroModel}
+        layers={SEEKER_ZERO_CREATURE_WEB_ASSETS.layers}
+      />
+      <figcaption>ORGANISM #000000</figcaption>
+    </figure>
+  );
+}
+
+export function CreaturePortrait({
+  model, layers, label, light = 1, surface = 1,
+}: {
+  model: OrganismRenderModel;
+  layers: Record<CreatureLayer, WebImageAsset>;
+  label: string;
+  light?: number;
+  surface?: number;
+}) {
+  const { plan } = model;
+  return (
+    <>
+      <div className="organismLight" aria-hidden="true" style={{ opacity: light }} />
+      <div className="organismComposite" role="img" aria-label={label}>
+        <div className="organismBiology" style={{ transform: cssTransform(plan.biologicalTransform) }}>
           <CreatureImage
             asset={layers.glow}
             className="creatureLayer creatureGlow creatureHalo"
@@ -38,7 +53,7 @@ export function SeekerZeroHero() {
             asset={layers.glow}
             className="creatureLayer creatureGlow"
             style={{
-              opacity: format(plan.glowOpacity),
+              opacity: format(Math.min(1, plan.glowOpacity * light)),
               transform: cssTransform(plan.glowTransform)
             }}
           />
@@ -83,20 +98,23 @@ export function SeekerZeroHero() {
               transform: cssTransform(plan.coreTransform)
             }}
           />
-          <SurfaceLayers />
-          <SensoryNodes nodes={plan.sensoryNodes} />
-          {model.showMoustache ? <Moustache /> : null}
+          <SurfaceLayers plan={plan} asset={layers.surface} surface={surface} />
+          <SensoryNodes nodes={plan.sensoryNodes} size={plan.size} color={model.colorPlan.nodeColor} />
+          {model.showMoustache ? <Moustache plan={plan} /> : null}
         </div>
       </div>
-      <figcaption>ORGANISM #000000</figcaption>
-    </figure>
+    </>
   );
 }
 
-function SurfaceLayers() {
+function SurfaceLayers({ plan, asset, surface }: {
+  plan: OrganismRenderModel["plan"];
+  asset: WebImageAsset;
+  surface: number;
+}) {
   const internal = (
     <CreatureImage
-      asset={layers.surface}
+      asset={asset}
       className="creatureLayer surfaceFilaments"
       style={{
         opacity: format(plan.internalFilamentOpacity),
@@ -111,10 +129,10 @@ function SurfaceLayers() {
       {plan.surfaceLayers.map((layer, index) => (
         <CreatureImage
           key={`surface-layer-${index}`}
-          asset={layers.surface}
+          asset={asset}
           className="creatureLayer creatureSurface"
           style={{
-            opacity: format(layer.opacity),
+            opacity: format(Math.min(1, layer.opacity * surface)),
             transform: cssTransform(layer.transform)
           }}
         />
@@ -123,21 +141,25 @@ function SurfaceLayers() {
   );
 }
 
-function SensoryNodes({ nodes }: { nodes: SensoryNodeRenderPlan[] }) {
+function SensoryNodes({ nodes, size, color }: {
+  nodes: SensoryNodeRenderPlan[];
+  size: number;
+  color: string;
+}) {
   return (
     <div className="sensoryNodes" aria-hidden="true">
       {nodes.map((node, index) => {
-        const radius = (node.radius / plan.size) * 100;
+        const radius = (node.radius / size) * 100;
 
         return (
           <span
             key={`sensory-node-${index}`}
             style={{
-              "--node-color": model.colorPlan.nodeColor,
+              "--node-color": color,
               "--node-opacity": format(node.opacity),
               "--node-size": `${format(radius * 2)}%`,
-              left: `${format((node.x / plan.size) * 100)}%`,
-              top: `${format((node.y / plan.size) * 100)}%`
+              left: `${format((node.x / size) * 100)}%`,
+              top: `${format((node.y / size) * 100)}%`
             } as CSSProperties}
           />
         );
@@ -146,7 +168,8 @@ function SensoryNodes({ nodes }: { nodes: SensoryNodeRenderPlan[] }) {
   );
 }
 
-function Moustache() {
+function Moustache({ plan }: { plan: OrganismRenderModel["plan"] }) {
+  const { moustache } = SEEKER_ZERO_CREATURE_WEB_ASSETS;
   const width = plan.moustache.width;
   const height = width * (moustache.height / moustache.width);
 
@@ -176,14 +199,15 @@ function CreatureImage({
   style?: CSSProperties;
 }) {
   return (
-    <img
+    <Image
       alt=""
       aria-hidden="true"
       className={className}
       decoding="async"
       draggable={false}
       height={asset.height}
-      src={asset.src}
+      src={asset}
+      sizes={className === "creatureMoustache" ? "72px" : "(max-width: 752px) 100vw, 640px"}
       style={style}
       width={asset.width}
     />
@@ -196,10 +220,10 @@ function cssTransform(transforms: OrganismRenderTransform[]) {
 
 function cssTransformPart(transform: OrganismRenderTransform) {
   if ("translateX" in transform) {
-    return `translateX(${format((transform.translateX / plan.size) * 100)}%)`;
+    return `translateX(${format((transform.translateX / ORGANISM_RUNTIME_CANVAS.width) * 100)}%)`;
   }
   if ("translateY" in transform) {
-    return `translateY(${format((transform.translateY / plan.size) * 100)}%)`;
+    return `translateY(${format((transform.translateY / ORGANISM_RUNTIME_CANVAS.width) * 100)}%)`;
   }
   if ("scale" in transform) {
     return `scale(${format(transform.scale)})`;

@@ -77,7 +77,7 @@ export type ObservatoryOrganism = {
 export type ObservatoryResponse = {
   chain: "mainnet" | "devnet";
   specimens: ObservatoryOrganism[];
-  selected: ObservatoryOrganism | null;
+  selected: (ObservatoryOrganism & { genome: string }) | null;
   parent: ObservatoryOrganism | null;
   children: ObservatoryOrganism[];
 };
