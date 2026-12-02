@@ -27,6 +27,9 @@ export async function connectToDatabase() {
 
   cached.promise ??= mongoose.connect(getMongoUri(), {
     bufferCommands: false
+  }).catch((error: unknown) => {
+    cached.promise = null;
+    throw error;
   });
 
   cached.conn = await cached.promise;

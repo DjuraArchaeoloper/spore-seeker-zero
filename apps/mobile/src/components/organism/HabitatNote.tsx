@@ -3,6 +3,7 @@ import { Linking, Modal, Pressable, ScrollView, StyleSheet, View } from "react-n
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   COINGECKO_ATTRIBUTION_URL,
+  geckoTerminalPoolUrl,
   habitatObservationState,
   habitatUsd,
   type HabitatObservation,
@@ -44,6 +45,7 @@ export function HabitatNote({ habitat }: { habitat: OrganismHabitat | null }) {
 
   const state = habitatObservationState(habitat.current, now);
   const stateLabel = state === "observed" ? "RECENT READING" : state === "stale" ? "LAST KNOWN" : "AWAITING READING";
+  const poolUrl = geckoTerminalPoolUrl(habitat.pool);
   const baselineLabel = habitat.baselineBasis === "discovery" ? "Discovery" : "Prior catalogue";
 
   return (
@@ -87,6 +89,11 @@ export function HabitatNote({ habitat }: { habitat: OrganismHabitat | null }) {
               <AppText style={styles.detail}>
                 {habitat.current ? `Latest · ${formatTime(habitat.current)}` : "Latest observation unavailable"}
               </AppText>
+              {poolUrl ? (
+                <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL(poolUrl).catch(() => {}); }}>
+                  <AppText style={[styles.link, styles.attribution]}>View pool on GeckoTerminal</AppText>
+                </Pressable>
+              ) : null}
               <Pressable accessibilityRole="link" onPress={() => { void Linking.openURL(COINGECKO_ATTRIBUTION_URL).catch(() => {}); }}>
                 <AppText style={[styles.link, styles.attribution]}>Data provided by CoinGecko</AppText>
               </Pressable>

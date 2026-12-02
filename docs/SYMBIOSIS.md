@@ -37,9 +37,10 @@ data, end-to-end execution, Solana integration and the three-minute demo.
    route from the approved environment's scheduler. A five-minute cadence
    targets recent observations for up to 50 tracked pools. A slower cadence
    works and naturally shows more last-known readings. The route returns
-   sanitized maintenance outcomes. A five-minute Mongo gate deduplicates
-   concurrent invocations across instances. An empty catalogue still records
-   that day's result. A failed attempt leaves that day eligible to retry.
+   sanitized maintenance outcomes. A UTC five-minute slot and minimum 65-second Mongo lease deduplicate
+   concurrent invocations across instances. A validated empty catalogue records
+   that day's result. A failed or structurally suspect attempt keeps the day
+   eligible to retry.
 
 ## Assignment and freshness
 
@@ -133,3 +134,144 @@ variables. Expo can bundle Android without a signing key using
 - [ ] Add two to four genuine screenshots or GIFs to the README and record a
   publicly viewable demo under three minutes.
 - [ ] Submit once to the Consumer Apps track before the official cutoff.
+
+## Devnet rollout and device walkthrough
+
+These steps apply to the approved **devnet** API, its own Mongo database and
+a devnet web host. Start from an existing working server-mode devnet with
+Seeker Zero bootstrapped. For a fresh environment, use the generated devnet
+roles in [DEVNET_FRESH_SETUP.md](DEVNET_FRESH_SETUP.md) and the
+server-mode settings in [the API template](../apps/api/devnet.env.example).
+The legacy Anchor deployment steps in the fresh setup guide concern Anchor
+mode. The current server-mode app uses its configured program ID as a stable
+identity namespace.
+
+1. On the devnet API host, set `SPORE_ENV=devnet`,
+   `SPORE_SOLANA_CLUSTER=devnet`, and `SPORE_REPRODUCTION_MODE=server`.
+   Match `SPORE_PROGRAM_ID` to the already bootstrapped devnet namespace.
+   Use the existing authorized devnet Helius, Mongo, treasury, server-authority,
+   and Test-SGT/sponsor configuration. Use the devnet API hostname for
+   `SIWS_DOMAIN` and its HTTPS origin for `SIWS_URI` and
+   `SPORE_METADATA_BASE_URI`. Leave all existing fee settings in place.
+2. In that API's secret store, set `COINGECKO_API_KEY` and a separate strong
+   `CRON_SECRET`. Set a **future** `SPORE_HABITAT_CUTOVER`, for example
+   `2026-12-10T12:00:00.000Z`, then keep it fixed through the demo. Point
+   `SPORE_OBSERVATORY_API_ORIGIN` on the web host at that exact devnet
+   HTTPS API origin. Prepare indexes with the isolated API environment
+   loaded using `npm run prepare:indexes -w @spore/api`.
+3. For an approved Vercel Pro or Enterprise devnet project, add this entry
+   to the existing cron list at rollout. Vercel's schedule is UTC and it
+   supplies the `Authorization: Bearer <CRON_SECRET>` header to its Cron
+   requests. Vercel Cron targets the production deployment of that **separate
+   devnet project**. A branch-preview URL or a Hobby project needs an
+   approved external scheduler sending the same HTTPS GET and header
+   every five minutes. Scope the credential to the devnet scheduler.
+   [Vercel cadence and limits](https://vercel.com/docs/cron-jobs/usage-and-pricing) ·
+   [Vercel Cron security](https://vercel.com/docs/cron-jobs/manage-cron-jobs#securing-cron-jobs)
+
+   ```json
+   {"path":"/api/internal/habitats/refresh","schedule":"*/5 * * * *"}
+   ```
+
+4. Check `GET /api/health` for the intended API. Run one protected refresh
+   before cutover. The first response should include `ran: true` and
+   `published: true` if the UTC day has no snapshot. A duplicate trigger can
+   return `ran: false` until the gate opens. Check
+   `GET /api/habitats/proof?day=YYYY-MM-DD` for a nonempty preimage row array
+   and confirm the source. If it is a valid empty day, verify the following
+   UTC day's catalogue before testing a live assignment. For a manual check
+   in Bash, set `DEVNET_API_ORIGIN` to the approved HTTPS origin and use:
+
+   ```sh
+   read -rsp "Devnet CRON_SECRET: " DEVNET_CRON_SECRET
+   printf '\n'
+   printf 'header = "Authorization: Bearer %s"\n' "$DEVNET_CRON_SECRET" |
+     curl -sS --config - -w '\nHTTP %{http_code}\n' \
+       "$DEVNET_API_ORIGIN/api/internal/habitats/refresh"
+   unset DEVNET_CRON_SECRET
+   ```
+
+5. In `apps/mobile/.env.local`, copy the **public** devnet mobile template.
+   Use the exact approved API origin in `EXPO_PUBLIC_SPORE_API_URL` and the
+   same namespace in `EXPO_PUBLIC_SPORE_PROGRAM_ID`. Confirm devnet,
+   `EXPO_PUBLIC_SPORE_REPRODUCTION_MODE=server`, and
+   `EXPO_PUBLIC_SPORE_VISUAL_PREVIEW=false`. Existing EAS profiles pin
+   their own API and program ID. Use a local build or an approved devnet
+   profile whose resolved values match this backend.
+6. **Physical Seeker.** Install the devnet Android build on the Seeker.
+   For a local development build, enable USB debugging, connect it to
+   the development machine, accept the debugging prompt, and check
+   `adb devices -l`. From `apps/mobile`, run
+   `npx expo run:android --device` and select the Seeker. If Metro is on
+   the USB host and the app cannot load it, run
+   `adb -s <seeker-serial> reverse tcp:8081 tcp:8081`.
+   Use an authorized devnet wallet in the Mobile Wallet Adapter picker.
+7. **Emulator.** Launch a Google APIs Android virtual device in Android
+   Studio and confirm its serial in `adb devices -l`. Install an
+   MWA-compatible devnet test wallet onto the AVD and select the emulator
+   in `npx expo run:android --device`. Use
+   `adb -s <emulator-serial> reverse tcp:8081 tcp:8081` if necessary.
+   The app still talks to the authorized HTTPS devnet API. If the wallet
+   picker has no compatible wallet, the emulator can cover layout only.
+   Use a second physical device for the genuine birth in that case.
+8. After cutover, sign in on the parent device with a test identity that
+   already has an organism. Sign in on the child device using a different
+   authorized devnet test wallet with a valid Test-SGT and no organism.
+   Verify each wallet and network before proceeding. On the parent tap
+   **Release spore**. Scan that QR on the child. For an emulator recipient,
+   feed an image of the QR through its virtual camera. If camera capture
+   is unreliable, switch roles so the physical Seeker scans the emulator's
+   display, or use two physical devices.
+9. On the child, review devnet and approve the intended reproduction in
+   its wallet. Confirm the finalized birth and save only its public
+   organism number and settlement signature. Open its habitat details.
+   If the habitat is pending, wait for the next approved scheduler
+   tick and reopen the specimen. Open the matching GeckoTerminal link.
+10. Open `/symbiosis?specimen=<number>` and verify the source timestamp,
+    baseline/latest comparison, parent and creature identity. Use the
+    proof route below to reproduce the assignment. Check the public
+    settlement signature on Solana devnet. Repeat with a fresh authorized
+    child identity for a second genuine birth.
+
+## Verify a published catalogue or assignment
+
+Fetch exactly one `day` or `specimen` from the configured API.
+
+```sh
+curl -fsS "$DEVNET_API_ORIGIN/api/habitats/proof?specimen=2" -o /tmp/spor-proof.json
+```
+
+A day-only response contains the catalogue's hash and exact UTF-8 JSON
+preimage. A specimen response also includes the finalized logical organism
+identity, selection version, recorded timing and selected pool ID. The
+endpoint uses the configured deployment scope, allows 20 requests per minute
+per client per API instance and returns at most 60 catalogue rows and 64 KiB
+of preimage.
+It serves published normalized snapshot data. Confirm provider licensing for
+public exposure of the proof before enabling it on the intended host.
+The proof establishes reproduction of SPØR's recorded selection from that
+snapshot. CoinGecko remains the observation source and SPØR operates publication.
+
+```sh
+node --input-type=module <<'JS'
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+const { catalogue, assignment } = JSON.parse(readFileSync("/tmp/spor-proof.json", "utf8"));
+const hash = (input) => createHash("sha256").update(input, "utf8").digest("hex");
+const digest = hash(catalogue.preimage);
+if (digest !== catalogue.hash) throw new Error("Catalogue hash mismatch");
+const [version, scope, day, , , rows] = JSON.parse(catalogue.preimage);
+if (version !== 1 || !Array.isArray(rows)) throw new Error("Unsupported catalogue");
+if (assignment) {
+  if (assignment.selectionVersion !== 1 || digest !== assignment.catalogueHash ||
+      day !== assignment.catalogueDay || !rows.length) throw new Error("Assignment input mismatch");
+  const pick = hash(JSON.stringify([1, scope, assignment.organismIdentity, assignment.organismNumber, digest]));
+  const index = Number(BigInt("0x" + pick) % BigInt(rows.length));
+  if (rows[index][0] !== assignment.poolId) throw new Error("Pool selection mismatch");
+}
+console.log(assignment ? "Catalogue and assignment verified" : "Catalogue verified");
+JS
+```
+
+The [hardening report](SYMBIOSIS_HARDENING.md) contains the live provider check,
+scheduler review and dependency exposure assessment.

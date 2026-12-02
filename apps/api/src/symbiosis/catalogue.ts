@@ -26,6 +26,13 @@ function rowFields({ pool, observation }: PoolReading) {
   ];
 }
 
+export function catalogueHashInput(catalogue: Omit<Catalogue, "hash">) {
+  return [
+    CATALOGUE_SCHEMA_VERSION, catalogue.scope, catalogue.day, catalogue.source,
+    catalogue.publishedAt.toISOString(), catalogue.pools.map(rowFields),
+  ] as const;
+}
+
 export function buildCatalogue(
   scope: string, publishedAt: Date, source: Catalogue["source"], readings: PoolReading[],
 ): Catalogue {
@@ -36,8 +43,8 @@ export function buildCatalogue(
     compare(JSON.stringify(rowFields(a)), JSON.stringify(rowFields(b))),
   );
   const pools = sorted.filter((row, index) => index === 0 || sorted[index - 1].pool.id !== row.pool.id);
-  const hash = sha256([CATALOGUE_SCHEMA_VERSION, scope, day, source, publishedAt.toISOString(), pools.map(rowFields)]);
-  return { _id: `${scope}:${day}`, scope, day, source, publishedAt, hash, pools };
+  const catalogue = { _id: `${scope}:${day}`, scope, day, source, publishedAt, pools };
+  return { ...catalogue, hash: sha256(catalogueHashInput(catalogue)) };
 }
 
 export function selectPool(catalogue: Catalogue, organismPda: string, organismNumber: string) {

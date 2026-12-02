@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   COINGECKO_ATTRIBUTION_URL,
+  geckoTerminalPoolUrl,
   createOrganismRenderModel,
   habitatExpression,
   habitatUsd,
@@ -24,6 +25,7 @@ export function SpecimenPlate({ specimen, checkedAt }: { specimen: Specimen; che
   const [mode, setMode] = useState<"baseline" | "latest">(habitat && !habitat.current ? "baseline" : "latest");
   const [now, setNow] = useState(checkedAt);
   const model = useMemo(() => createOrganismRenderModel(specimen.genome), [specimen.genome]);
+  const poolUrl = habitat ? geckoTerminalPoolUrl(habitat.pool) : null;
   const baseline = mode === "baseline";
   const reading = habitat ? (baseline ? habitat.baseline : habitat.current) : null;
   const expression = habitatExpression(reading, now);
@@ -37,7 +39,7 @@ export function SpecimenPlate({ specimen, checkedAt }: { specimen: Specimen; che
     return () => clearInterval(timer);
   }, [habitat]);
 
-  const light = observed ? 0.76 + expression.glow * 0.56 : 1;
+  const light = observed ? 0.58 + expression.glow * 0.42 : 1;
   const variables = {
     "--membrane": observed ? 1 + (expression.membrane - 0.5) * 0.12 : 1,
     "--pulse": `${observed ? 12 - expression.pulse * 5 : 12}s`,
@@ -89,6 +91,7 @@ export function SpecimenPlate({ specimen, checkedAt }: { specimen: Specimen; che
                 <dt>Catalogue</dt><dd>{habitat.catalogueVersion}</dd>
                 <dt>Assigned</dt><dd>{timestamp.format(new Date(habitat.assignedAt))} UTC</dd>
               </dl>
+              {poolUrl ? <a className={styles.source} href={poolUrl}>View pool on GeckoTerminal</a> : null}
             </details>
             <a className={styles.source} href={COINGECKO_ATTRIBUTION_URL}>Data provided by CoinGecko</a>
           </>

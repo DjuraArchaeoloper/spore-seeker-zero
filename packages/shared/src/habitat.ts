@@ -81,3 +81,24 @@ export type ObservatoryResponse = {
   parent: ObservatoryOrganism | null;
   children: ObservatoryOrganism[];
 };
+
+const SOLANA_BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+export function isCanonicalSolanaAddress(value: unknown): value is string {
+  if (typeof value !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value)) return false;
+  const zero = BigInt(0);
+  const radix = BigInt(58);
+  let decoded = zero;
+  for (const character of value) {
+    decoded = decoded * radix + BigInt(SOLANA_BASE58.indexOf(character));
+  }
+  if (decoded === zero) return false;
+  const prefix = value.match(/^1*/)?.[0].length ?? 0;
+  return prefix + Math.ceil(decoded.toString(16).length / 2) === 32;
+}
+
+export function geckoTerminalPoolUrl(pool: HabitatPool): string | null {
+  return isCanonicalSolanaAddress(pool.address) && pool.id === `solana_${pool.address}`
+    ? `https://www.geckoterminal.com/solana/pools/${pool.address}`
+    : null;
+}

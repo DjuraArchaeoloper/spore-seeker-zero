@@ -28,3 +28,17 @@ The writable checkout is `/workspace/symbiosis`, tracking
 
 Resume with `git status --short --branch` and the runbook verification commands.
 The local fixture MongoDB has no chain credentials or funds.
+
+
+## Independent review hardening
+
+- [x] Exercise authenticated Megafilter and multi-pool refresh. Preserve
+  quote-mint validation locally and leave broken empty results retryable.
+- [x] Harden UTC scheduler slots, outage recovery and catalogue proof.
+- [x] Add validated GeckoTerminal links, review high-severity advisories
+  and document the authorized devnet device flow.
+- [ ] Enable the approved devnet scheduler, validate its delivery, and
+  complete real Seeker and emulator births with authorized wallets.
+
+See [measured hardening results](SYMBIOSIS_HARDENING.md) and
+[the rollout/device walkthrough](SYMBIOSIS.md#devnet-rollout-and-device-walkthrough).

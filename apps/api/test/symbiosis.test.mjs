@@ -3,7 +3,8 @@ import test from "node:test";
 import { Keypair } from "@solana/web3.js";
 import { createCoinGeckoClient, isEligible, parsePool } from "../src/symbiosis/coingecko.ts";
 import { buildCatalogue, selectPool } from "../src/symbiosis/catalogue.ts";
-import { habitatExpression } from "../../../packages/shared/src/habitat.ts";
+import { habitatUtcDay, nextHabitatRun } from "../src/symbiosis/timing.ts";
+import { geckoTerminalPoolUrl, habitatExpression, isCanonicalSolanaAddress } from "../../../packages/shared/src/habitat.ts";
 
 // Synthetic response fixtures. No live pool claims or credentials.
 const address = (seed) => Keypair.fromSeed(new Uint8Array(32).fill(seed)).publicKey.toBase58();
@@ -36,7 +37,8 @@ test("validates canonical addresses, quote mints, dates and normalized amounts",
   assert.equal(reading.observation.priceMovement24hPct, 3.5);
   assert.equal(parsePool({ ...row, id: "ethereum_wrong" }, at), null);
   row.attributes.reserve_in_usd = "Infinity";
-  assert.equal(isEligible(parsePool(row, at)), false);
+  assert.equal(parsePool(row, at), null);
+  row.attributes.reserve_in_usd = "10000";
   row.attributes.pool_created_at = "2026-11-31T12:00:00Z";
   assert.equal(parsePool(row, at), null);
   row.attributes.pool_created_at = "2026-12-03T12:00:00Z";
@@ -102,6 +104,10 @@ test("discovery bounds pagination and rejects oversized responses", async () => 
     assert.equal(query.get("page"), String(pages));
     assert.equal(query.get("networks"), "solana");
     assert.equal(query.get("pool_created_hour_min"), "24");
+    assert.deepEqual([...query.keys()].sort(), [
+      "h24_volume_usd_min", "networks", "page", "pool_created_hour_max", "pool_created_hour_min",
+      "reserve_in_usd_min", "sort",
+    ]);
     return Response.json({ data: Array.from({ length: 20 }, () => fixture()) });
   });
   await full.discover();
@@ -111,4 +117,50 @@ test("discovery bounds pagination and rejects oversized responses", async () => 
     new Response("x".repeat(512_001)),
   );
   await assert.rejects(oversized.discover(), /response exceeded limit/);
+});
+
+
+test("accepted empty discovery is distinct from broken provider data", async () => {
+  const discover = (payload) => createCoinGeckoClient("fixture-key", async () => Response.json(payload)).discover();
+  assert.deepEqual((await discover({ data: [] })).readings, []);
+  const unsupported = fixture();
+  unsupported.attributes.pool_created_at = new Date(Date.now() - 90_000_000).toISOString();
+  unsupported.relationships.quote_token.data.id = `solana_${address(45)}`;
+  const excluded = await discover({ data: [unsupported] });
+  assert.equal(excluded.counts.unsupportedQuote, 1);
+  assert.deepEqual(excluded.readings, []);
+  await assert.rejects(discover({ data: [], errors: [{ code: "unavailable" }] }), /Invalid CoinGecko/);
+  await assert.rejects(discover({ data: [{}] }), /All 1/);
+  await assert.rejects(discover({ data: [{}, unsupported] }), /Cannot confirm empty/);
+});
+
+test("refresh permits omitted addresses but refuses malformed and unrelated rows", async () => {
+  const selected = fixture();
+  selected.attributes.pool_created_at = new Date(Date.now() - 90_000_000).toISOString();
+  const client = (data) => createCoinGeckoClient("fixture-key", async (url) => {
+    assert.equal(new URL(url).search, "");
+    return Response.json({ data });
+  });
+  const partial = await client([selected]).observe([address(1), address(2)]);
+  assert.equal(partial.readings.length, 1);
+  await assert.rejects(client([selected]).observe([address(2)]), /unexpected rows/);
+  await assert.rejects(client([{}, selected]).observe([address(1), address(2)]), /malformed/);
+});
+
+test("successive cron windows admit normal jitter and prevent overlapping jobs", () => {
+  assert.equal(nextHabitatRun(new Date("2026-12-02T23:50:44Z")).toISOString(), "2026-12-02T23:55:00.000Z");
+  assert.equal(nextHabitatRun(new Date("2026-12-02T23:55:04Z")).toISOString(), "2026-12-03T00:00:00.000Z");
+  const late = nextHabitatRun(new Date("2026-12-02T23:59:55Z"));
+  assert.equal(late.toISOString(), "2026-12-03T00:01:00.000Z");
+  assert.equal(habitatUtcDay(late), "2026-12-03");
+});
+
+test("GeckoTerminal links require a canonical 32-byte address and exact Solana pool ID", () => {
+  const valid = address(1);
+  assert.equal(geckoTerminalPoolUrl({ id: `solana_${valid}`, address: valid }), `https://www.geckoterminal.com/solana/pools/${valid}`);
+  assert.equal(geckoTerminalPoolUrl({ id: "other", address: valid }), null);
+  assert.equal(geckoTerminalPoolUrl({ id: `solana_${valid}/foo`, address: `${valid}/foo` }), null);
+  assert.equal(isCanonicalSolanaAddress("2".repeat(32)), false);
+  assert.equal(isCanonicalSolanaAddress("1".repeat(32)), false);
+  assert.equal(isCanonicalSolanaAddress(`${"1".repeat(31)}2`), true);
 });

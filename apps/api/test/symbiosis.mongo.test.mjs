@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import mongoose from "mongoose";
 import { Keypair } from "@solana/web3.js";
+import { GET as getProof } from "../app/api/habitats/proof/route.ts";
 import { GET as getHabitats } from "../app/api/habitats/route.ts";
 import { GET as refreshHabitats } from "../app/api/internal/habitats/refresh/route.ts";
 import { connectToDatabase } from "../src/db/mongoose.ts";
@@ -104,6 +106,24 @@ test("local Mongo enforces catalogue and assignment invariants", { skip: !port }
   assert.equal(publicDetails.parent.number, "0");
   assert.equal(publicDetails.specimens.some((entry) => entry.number === "4"), false);
 
+  const proofUrl = `${publicUrl}/proof`;
+  const assignmentProof = await (await getProof(new Request(`${proofUrl}?specimen=3`))).json();
+  const dayProof = await (await getProof(new Request(`${proofUrl}?day=${catalogue.day}`))).json();
+  assert.deepEqual(assignmentProof.catalogue, dayProof.catalogue);
+  const hash = createHash("sha256").update(dayProof.catalogue.preimage).digest("hex");
+  assert.equal(hash, catalogue.hash);
+  const [, scope, , , , rows] = JSON.parse(dayProof.catalogue.preimage);
+  const proof = assignmentProof.assignment;
+  const digest = createHash("sha256").update(JSON.stringify([
+    proof.selectionVersion, scope, proof.organismIdentity, proof.organismNumber, hash,
+  ])).digest("hex");
+  assert.equal(rows[Number(BigInt(`0x${digest}`) % BigInt(rows.length))][0], proof.poolId);
+  assert.equal(proof.sgtMint, undefined);
+  assert.equal((await getProof(new Request(`${proofUrl}?specimen=4`))).status, 404);
+  assert.equal((await getProof(new Request(`${proofUrl}?specimen=1`))).status, 404);
+  assert.equal((await getProof(new Request(`${proofUrl}?day=2026-11-31`))).status, 400);
+  assert.equal((await getProof(new Request(`${proofUrl}?day=${catalogue.day}&specimen=3`))).status, 400);
+
   // Fail closed on rate limiting. Reconciliation still runs and never performs a provider request for a birth.
   let calls = 0;
   const mockFetch = t.mock.method(globalThis, "fetch", async () => {
@@ -141,4 +161,15 @@ test("local Mongo enforces catalogue and assignment invariants", { skip: !port }
   assert.equal(habitats.get(prior.organismPda).current.reserveUsd, 34_000);
   assert.equal(habitats.get(prior.organismPda).baseline.reserveUsd, 20_000);
   assert.equal((await db.catalogues.findOne({ _id: catalogue._id })).hash, catalogue.hash);
+
+  const recoveryConfig = { ...config, scope: `devnet:${address(102)}` };
+  mockFetch.mock.mockImplementation(async () => Response.json({ data: [{}] }));
+  const broken = await maintainHabitats(recoveryConfig, "synthetic-key");
+  assert.ok(broken.failures.includes("catalogue_schema"));
+  assert.equal(await db.catalogues.countDocuments({ scope: recoveryConfig.scope }), 0);
+  await db.jobs.updateOne({ _id: recoveryConfig.scope }, { $set: { nextRunAt: time(-1) } });
+  mockFetch.mock.mockImplementation(async () => Response.json({ data: [] }));
+  const empty = await maintainHabitats(recoveryConfig, "synthetic-key");
+  assert.equal(empty.published, true);
+  assert.equal((await db.catalogues.findOne({ scope: recoveryConfig.scope })).pools.length, 0);
 });
