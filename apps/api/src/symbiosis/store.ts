@@ -35,6 +35,7 @@ type Job = {
   nextRunAt: Date;
   birthCursor?: { bornAt: Date; id: mongoose.Types.ObjectId } | null;
   poolCursor?: string | null;
+  providerNotBefore?: Date;
 };
 
 export const QUERY_LIMIT = { maxTimeMS: 1_500, timeoutMS: 2_500 } as const;
@@ -80,7 +81,7 @@ export async function assignHabitat(birth: HabitatBirth, config: HabitatConfig) 
   const eligible = { scope: config.scope, "pools.0": { $exists: true } };
   const prior = await catalogues.findOne({
     ...eligible,
-    publishedAt: { $gte: new Date(Math.max(config.cutover.getTime(), birth.bornAt.getTime() - DAY_MS)), $lte: birth.bornAt },
+    publishedAt: { $gte: new Date(birth.bornAt.getTime() - DAY_MS), $lte: birth.bornAt },
   }, { ...QUERY_LIMIT, sort: { publishedAt: -1 } });
   const catalogue = prior ?? await catalogues.findOne({
     ...eligible, publishedAt: { $gt: birth.bornAt },

@@ -56,7 +56,7 @@ export function parsePool(value: unknown, observedAt: Date): PoolReading | null 
 
   const createdAt = attrs.pool_created_at;
   const created = typeof createdAt === "string" &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(createdAt)
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(createdAt)
     ? Date.parse(createdAt) : NaN;
   const observed = observedAt.getTime();
   if (!Number.isFinite(observed) || !Number.isFinite(created) || created < Date.UTC(2020, 0) || created > observed) return null;
@@ -89,9 +89,25 @@ export function isEligible({ observation }: PoolReading) {
     observation.volume24hUsd !== null && observation.volume24hUsd >= 1_000;
 }
 
+export class CoinGeckoRateLimit extends Error {
+  readonly retryAt: Date;
+
+  constructor(retryAfter: string | null, now = Date.now()) {
+    super("CoinGecko rate limit");
+    const requested = retryAfter && /^\d+$/.test(retryAfter)
+      ? Number(retryAfter) * 1000
+      : Date.parse(retryAfter ?? "") - now;
+    const delay = Number.isFinite(requested) ? Math.max(5 * 60_000, requested) : 5 * 60_000;
+    this.retryAt = new Date(Math.min(8_640_000_000_000_000, now + delay));
+  }
+}
+
 class ProviderError extends Error {
-  constructor(readonly status: number) {
+  readonly status: number;
+
+  constructor(status: number) {
     super("CoinGecko pool request failed");
+    this.status = status;
   }
 }
 
@@ -105,6 +121,7 @@ export function createCoinGeckoClient(apiKey: string, fetcher = fetch) {
     });
     if (!response.ok || !response.body) {
       await response.body?.cancel();
+      if (response.status === 429) throw new CoinGeckoRateLimit(response.headers.get("retry-after"));
       throw new ProviderError(response.status);
     }
 

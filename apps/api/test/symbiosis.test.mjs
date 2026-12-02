@@ -93,3 +93,22 @@ test("expression distinguishes unknown, stale, zero and capped readings", () => 
   assert.equal(habitatExpression({ ...observed, reserveUsd: 1e100 }, now).membrane, 1);
   assert.equal(habitatExpression({ ...observed, reserveUsd: NaN }, now).membrane, 0.5);
 });
+
+test("discovery bounds pagination and rejects oversized responses", async () => {
+  let pages = 0;
+  const full = createCoinGeckoClient("fixture-key", async (url) => {
+    pages++;
+    const query = new URL(url).searchParams;
+    assert.equal(query.get("page"), String(pages));
+    assert.equal(query.get("networks"), "solana");
+    assert.equal(query.get("pool_created_hour_min"), "24");
+    return Response.json({ data: Array.from({ length: 20 }, () => fixture()) });
+  });
+  await full.discover();
+  assert.equal(pages, 3);
+
+  const oversized = createCoinGeckoClient("fixture-key", async () =>
+    new Response("x".repeat(512_001)),
+  );
+  await assert.rejects(oversized.discover(), /response exceeded limit/);
+});

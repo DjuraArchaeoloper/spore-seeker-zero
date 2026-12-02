@@ -1,7 +1,7 @@
 import { ORGANISM_STATUS, OrganismIndexModel } from "../models/OrganismIndex";
 import { HABITAT_FRESHNESS_MS } from "@spore/shared";
 import { buildCatalogue } from "./catalogue";
-import { createCoinGeckoClient } from "./coingecko";
+import { CoinGeckoRateLimit, createCoinGeckoClient } from "./coingecko";
 import { assignHabitat, collections, duplicateKey, QUERY_LIMIT, type HabitatConfig } from "./store";
 
 const POOL_BATCH = 50;
@@ -29,7 +29,16 @@ export async function maintainHabitats(config: HabitatConfig, key: string | unde
   let published = false;
   let observations = 0;
   let scanned = 0;
-  if (client) {
+  let providerAvailable = client !== null && (!job.providerNotBefore || job.providerNotBefore <= now);
+  async function deferProvider(error: unknown) {
+    if (!(error instanceof CoinGeckoRateLimit)) return;
+    providerAvailable = false;
+    await jobs.updateOne({ _id: config.scope, nextRunAt: gate }, {
+      $max: { providerNotBefore: error.retryAt },
+    }, QUERY_LIMIT);
+  }
+
+  if (client && providerAvailable) {
     try {
       const dayKey = `${config.scope}:${now.toISOString().slice(0, 10)}`;
       if (!await catalogues.findOne({ _id: dayKey }, { ...QUERY_LIMIT, projection: { _id: 1 } })) {
@@ -42,9 +51,13 @@ export async function maintainHabitats(config: HabitatConfig, key: string | unde
           if (!duplicateKey(error)) throw error;
         }
       }
-    } catch {
+    } catch (error) {
       failures.push("catalogue");
+      await deferProvider(error).catch(() => failures.push("backoff_write"));
     }
+  }
+
+  if (client && providerAvailable) {
 
     try {
       const prefix = `${config.scope}:solana_`;
@@ -70,12 +83,13 @@ export async function maintainHabitats(config: HabitatConfig, key: string | unde
       await jobs.updateOne({ _id: config.scope, nextRunAt: gate }, {
         $set: { poolCursor: candidates.length > POOL_BATCH ? batch.at(-1)!._id : null },
       }, QUERY_LIMIT);
-    } catch {
+    } catch (error) {
       failures.push("observations");
+      await deferProvider(error).catch(() => failures.push("backoff_write"));
     }
-  } else {
-    failures.push("provider_config");
   }
+  if (!client) failures.push("provider_config");
+  else if (!providerAvailable) failures.push("provider_backoff");
 
   try {
     const cursor = job.birthCursor;
@@ -94,16 +108,17 @@ export async function maintainHabitats(config: HabitatConfig, key: string | unde
       .sort({ bornAt: 1, _id: 1 }).limit(BIRTH_BATCH).setOptions(QUERY_LIMIT).lean();
 
     // Small batches keep recovery bounded even after an extended outage.
-    for (let i = 0; i < births.length; i += 4) {
+    for (let i = 0; i < births.length && Date.now() - now.getTime() < 35_000; i += 4) {
       const outcomes = await Promise.allSettled(births.slice(i, i + 4).map((birth) => assignHabitat(birth, config)));
+      scanned += outcomes.length;
       if (outcomes.some((outcome) => outcome.status === "rejected") && !failures.includes("assignment")) {
         failures.push("assignment");
       }
     }
-    scanned = births.length;
-    const last = births.at(-1);
+    const last = births[scanned - 1];
     await jobs.updateOne({ _id: config.scope, nextRunAt: gate }, {
-      $set: { birthCursor: scanned === BIRTH_BATCH && last ? { bornAt: last.bornAt, id: last._id } : null },
+      $set: { birthCursor: last && (scanned === BIRTH_BATCH || scanned < births.length)
+        ? { bornAt: last.bornAt, id: last._id } : scanned === 0 && births.length ? cursor : null },
     }, QUERY_LIMIT);
   } catch {
     failures.push("reconciliation");
