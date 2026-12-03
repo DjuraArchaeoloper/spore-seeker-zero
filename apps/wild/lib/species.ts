@@ -12,7 +12,6 @@ export type Species = {
   observedAt: string;
 };
 
-export type Field = { species: Species[]; status: "live" | "cached"; observedAt: string };
 export type Collected = { species: Species; discoveredAt: string };
 
 export const COLLECTION_KEY = "spor.wild.collection.v1";

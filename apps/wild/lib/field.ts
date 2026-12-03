@@ -1,18 +1,17 @@
-import { CoinGeckoRateLimit, CoinGeckoSchemaError, createCoinGeckoOnchainClient } from "@spore/shared/coingecko";
-import { isCanonicalSolanaAddress } from "@spore/shared/habitat";
-import { asRecord, type Field, type Species } from "./species.ts";
+import { CoinGeckoSchemaError } from "@spore/shared/coingecko";
+import { isCanonicalSolanaAddress, type HabitatObservation } from "@spore/shared/habitat";
+import { asRecord } from "./species.ts";
+import type { Habitat, Historical, Reading, Signal } from "./ecosystem.ts";
 
-const FRESH_FOR_MS = 2 * 60_000;
-const KEEP_FOR_MS = 24 * 60 * 60_000;
-const RETRY_DELAY_MS = 15_000;
-const PAGE_SIZE = 20;
-
+const DAY = 86_400_000;
+const HOUR = 3600_000;
 const text = (value: unknown, length: number) => typeof value === "string"
   ? value.replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, length) : "";
 
-function liquidity(value: unknown) {
-  const amount = typeof value === "string" && /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value) ? Number(value) : value;
-  return typeof amount === "number" && Number.isFinite(amount) && amount > 0 ? amount : null;
+export function metric(value: unknown, signed = false) {
+  const number = typeof value === "string" && value.length <= 80 && /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value)
+    ? Number(value) : value;
+  return typeof number === "number" && Number.isFinite(number) && (signed || number >= 0) ? number : null;
 }
 
 function swapCount(value: unknown): number | null {
@@ -23,80 +22,131 @@ function swapCount(value: unknown): number | null {
     && Number.isSafeInteger(buys + sells) ? buys + sells : null;
 }
 
-export function parseTrendingPools(payload: unknown, observedAt: string): Species[] {
+function rows(payload: unknown, limit: number) {
   const envelope = asRecord(payload);
-  if (!Array.isArray(envelope?.data) || envelope.data.length > PAGE_SIZE || !Array.isArray(envelope.included)) {
-    throw new CoinGeckoSchemaError("Invalid CoinGecko trending response");
+  if (!Array.isArray(envelope?.data) || envelope.data.length > limit || envelope.error
+    || asRecord(envelope.status)?.error_code || (Array.isArray(envelope.errors) && envelope.errors.length)) {
+    throw new CoinGeckoSchemaError("Invalid CoinGecko pool response");
   }
+  return { data: envelope.data, included: envelope.included };
+}
 
-  const tokens = new Map<string, { mint: string; name: string; symbol: string }>();
-  for (const raw of envelope.included) {
+function parseRow(raw: unknown, observedAt: string) {
+  const row = asRecord(raw);
+  const attributes = asRecord(row?.attributes);
+  const pool = attributes?.address;
+  if (!isCanonicalSolanaAddress(pool) || row?.type !== "pool" || row.id !== `solana_${pool}`) return null;
+  const relation = asRecord(asRecord(asRecord(row.relationships)?.base_token)?.data);
+  if (relation?.type !== "token" || typeof relation.id !== "string" || !relation.id.startsWith("solana_")) return null;
+  const mint = relation.id.slice(7);
+  if (!isCanonicalSolanaAddress(mint)) return null;
+  const createdAt = attributes?.pool_created_at;
+  const ageDays = (Date.parse(observedAt) - (typeof createdAt === "string" ? Date.parse(createdAt) : NaN)) / DAY;
+  if (!Number.isFinite(ageDays) || ageDays < 0) return null;
+  const observation: HabitatObservation = {
+    observedAt, poolAgeDays: ageDays, reserveUsd: metric(attributes?.reserve_in_usd),
+    volume24hUsd: metric(asRecord(attributes?.volume_usd)?.h24),
+    transactions24h: swapCount(attributes?.transactions),
+    priceMovement24hPct: metric(asRecord(attributes?.price_change_percentage)?.h24, true),
+  };
+  return { pool, mint, observation };
+}
+
+export function parseHabitat(payload: unknown, habitat: Habitat, observedAt: string): Reading[] {
+  const { data, included } = rows(payload, 20);
+  if (!Array.isArray(included) || included.length > 40) throw new CoinGeckoSchemaError("Missing token identities");
+  const tokens = new Map<string, { name: string; symbol: string }>();
+  for (const raw of included) {
     const token = asRecord(raw);
     const attributes = asRecord(token?.attributes);
     const mint = attributes?.address;
     if (!isCanonicalSolanaAddress(mint) || token?.type !== "token" || token.id !== `solana_${mint}`) continue;
     const name = text(attributes?.name, 100);
     const symbol = text(attributes?.symbol, 24);
-    if (name && symbol) tokens.set(token.id, { mint, name, symbol });
+    if (name && symbol) tokens.set(mint, { name, symbol });
   }
 
-  const byMint = new Map<string, Species>();
-  for (const raw of envelope.data) {
-    const row = asRecord(raw);
-    const attrs = asRecord(row?.attributes);
-    const pool = attrs?.address;
-    if (!isCanonicalSolanaAddress(pool) || row?.type !== "pool" || row.id !== `solana_${pool}`) continue;
-    const relation = asRecord(asRecord(asRecord(row.relationships)?.base_token)?.data);
-    const token = relation?.type === "token" && typeof relation.id === "string" ? tokens.get(relation.id) : undefined;
-    const liquidityUsd = liquidity(attrs?.reserve_in_usd);
-    if (!token || liquidityUsd === null) continue;
-    const previous = byMint.get(token.mint);
-    if (!previous || liquidityUsd > previous.liquidityUsd) {
-      byMint.set(token.mint, { ...token, pool, liquidityUsd, swaps24h: swapCount(attrs?.transactions), observedAt });
+  let valid = 0;
+  const byMint = new Map<string, Reading>();
+  for (const raw of data) {
+    const row = parseRow(raw, observedAt);
+    const token = row && tokens.get(row.mint);
+    if (!row || !token) continue;
+    valid++;
+    const { observation, pool, mint } = row;
+    const { reserveUsd, transactions24h, priceMovement24hPct, poolAgeDays } = observation;
+    if (reserveUsd === null || reserveUsd <= 0) continue;
+    const eligible = {
+      shoals: poolAgeDays <= 7 && reserveUsd >= 500,
+      reef: poolAgeDays >= 90 && (observation.volume24hUsd ?? 0) >= 20000 && reserveUsd >= 10000,
+      storm: priceMovement24hPct !== null && Math.abs(priceMovement24hPct) >= 10,
+      deep: poolAgeDays >= 7 && reserveUsd >= 2500 && reserveUsd <= 80000
+        && transactions24h !== null && transactions24h < 500,
+    };
+    if (!eligible[habitat]) continue;
+    const previous = byMint.get(mint);
+    if (!previous || reserveUsd > previous.species.liquidityUsd) {
+      byMint.set(mint, { species: { mint, ...token, pool, observedAt, liquidityUsd: reserveUsd, swaps24h: transactions24h }, observation });
     }
   }
-
-  if (!byMint.size) throw new CoinGeckoSchemaError("No eligible Solana tokens in CoinGecko trending pools");
-  return [...byMint.values()];
+  if (data.length && !valid) throw new CoinGeckoSchemaError("No valid Solana token identities in pool response");
+  const order = (reading: Reading) => {
+    const { poolAgeDays, priceMovement24hPct, transactions24h } = reading.observation;
+    switch (habitat) {
+      case "shoals": return poolAgeDays;
+      case "reef": return -poolAgeDays;
+      case "storm": return -Math.abs(priceMovement24hPct ?? 0);
+      case "deep": return transactions24h ?? Infinity;
+    }
+  };
+  return [...byMint.values()].sort((left, right) => order(left) - order(right));
 }
 
-export function createFieldService(load: () => Promise<unknown>, clock = Date.now) {
-  let snapshot: Field | undefined;
-  let snapshotAt = 0;
-  let retryAt = 0;
-  let refresh: Promise<Field | undefined> | undefined;
+export function surveySignal({ species, observation }: Reading): Signal {
+  return { mint: species.mint, ageDays: observation.poolAgeDays, movement: observation.priceMovement24hPct, swaps: observation.transactions24h };
+}
 
-  async function refreshField() {
-    try {
-      const payload = await load();
-      const receivedAt = clock();
-      const observedAt = new Date(receivedAt).toISOString();
-      const species = parseTrendingPools(payload, observedAt);
-      snapshotAt = receivedAt;
-      snapshot = { species, observedAt, status: "live" };
-      return snapshot;
-    } catch (error) {
-      retryAt = error instanceof CoinGeckoRateLimit
-        ? Math.max(clock() + RETRY_DELAY_MS, error.retryAt.getTime()) : clock() + RETRY_DELAY_MS;
-      return undefined;
-    } finally {
-      refresh = undefined;
+export function parsePoolObservations(payload: unknown, expected: Map<string, string>, observedAt: string) {
+  const result = new Map<string, HabitatObservation>();
+  for (const raw of rows(payload, expected.size).data) {
+    const row = parseRow(raw, observedAt);
+    if (!row || expected.get(row.pool) !== row.mint || result.has(row.mint)) {
+      throw new CoinGeckoSchemaError("Invalid monitored Solana pool");
+    }
+    const reading = row.observation;
+    if ([reading.reserveUsd, reading.volume24hUsd, reading.transactions24h, reading.priceMovement24hPct].some((value) => value !== null)) {
+      result.set(row.mint, reading);
     }
   }
+  return result;
+}
 
-  return async function getField(): Promise<Field | undefined> {
-    if (snapshot && clock() - snapshotAt < FRESH_FOR_MS) return snapshot;
-    if (clock() >= retryAt) {
-      refresh ??= Promise.resolve().then(refreshField);
-      const current = await refresh;
-      if (current) return current;
+export function parseHistorical(payload: unknown, observedAt: string): Historical | null {
+  const data = asRecord(asRecord(payload)?.data);
+  const bars = asRecord(data?.attributes)?.ohlcv_list;
+  if (data?.type !== "ohlcv_request_response" || !Array.isArray(bars) || bars.length > 48) {
+    throw new CoinGeckoSchemaError("Invalid CoinGecko hourly observations");
+  }
+  const cutoff = Math.floor(Date.parse(observedAt) / HOUR) * HOUR - 24 * HOUR;
+  const byTime = new Map<number, { open: number; close: number; volume: number }>();
+  for (const bar of bars) {
+    if (!Array.isArray(bar) || bar.length !== 6 || !Number.isSafeInteger(bar[0])) continue;
+    const time = bar[0] * 1000;
+    const open = metric(bar[1]);
+    const close = metric(bar[4]);
+    const volume = metric(bar[5]);
+    if (time >= cutoff - DAY && time < cutoff && time % HOUR === 0 && open !== null && open > 0 && close !== null && close > 0 && volume !== null) {
+      byTime.set(time, { open, close, volume });
     }
-    if (snapshot && clock() - snapshotAt <= KEEP_FOR_MS) return { ...snapshot, status: "cached" };
+  }
+  // Use the completed preceding 24-hour window only when all hourly bars exist.
+  if (byTime.size !== 24) return null;
+  const ordered = [...byTime].sort(([a], [b]) => a - b);
+  const volumeUsd = ordered.reduce((sum, [, row]) => sum + row.volume, 0);
+  const movementPct = (ordered[23][1].close / ordered[0][1].open - 1) * 100;
+  if (!Number.isFinite(volumeUsd) || !Number.isFinite(movementPct)) return null;
+  return {
+    from: new Date(ordered[0][0]).toISOString(), through: new Date(cutoff).toISOString(),
+    volumeUsd, movementPct, bars: ordered.length,
   };
 }
-
-export const getField = createFieldService(async () => {
-  const key = process.env.COINGECKO_API_KEY;
-  if (!key) throw new Error("CoinGecko key is unavailable");
-  return createCoinGeckoOnchainClient(key)("/networks/solana/trending_pools?include=base_token&duration=24h");
-});

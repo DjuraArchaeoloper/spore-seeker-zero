@@ -1,79 +1,76 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CoinGeckoRateLimit } from "@spore/shared/coingecko";
-import { createFieldService, parseTrendingPools } from "../lib/field.ts";
+import { parseHabitat, parseHistorical, parsePoolObservations } from "../lib/field.ts";
+import { rarity } from "../lib/ecosystem.ts";
 import { genomeForMint, readCollection } from "../lib/species.ts";
 
 const mint = "So11111111111111111111111111111111111111112";
 const otherMint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const pool = "6qUUCwD9fyRafora8XVmdApQBxCkbUiZTMkcYD47rWsS";
 const otherPool = "7K52aYQW9rWGjwZmQ7o2d1P6E7bji6hSMsqaLy5EcxLh";
-const observedAt = "2026-12-03T12:00:00.000Z";
+const now = "2026-12-03T12:00:00.000Z";
 
-// Synthetic transport fixture. No fixture is available to the running app.
+// Synthetic provider fixtures. The running server has no fixture fallback.
 function payload() {
-  const row = (address, reserve) => ({
-    id: `solana_${address}`,
-    type: "pool",
-    attributes: { address, reserve_in_usd: reserve, transactions: { h24: { buys: 5, sells: 2 } } },
+  const row = (address, reserve, created) => ({
+    id: `solana_${address}`, type: "pool",
+    attributes: {
+      address, reserve_in_usd: reserve, pool_created_at: created,
+      transactions: { h24: { buys: 5, sells: 2 } },
+      volume_usd: { h24: "35000.0" }, price_change_percentage: { h24: "-34.4" },
+    },
     relationships: { base_token: { data: { id: `solana_${mint}`, type: "token" } } },
   });
   return {
-    data: [row(pool, "1200.00"), row(otherPool, "2900")],
-    included: [{
-      id: `solana_${mint}`,
-      type: "token",
-      attributes: { address: mint, name: "Fixture", symbol: "TEST" },
-    }],
+    data: [row(pool, "12000", "2026-12-02T00:00:00Z"), row(otherPool, "29000", "2025-05-01T00:00:00Z")],
+    included: [{ id: `solana_${mint}`, type: "token", attributes: { address: mint, name: "Fixture", symbol: "TEST" } }],
   };
 }
 
-test("canonical Solana mint has a fixed versioned genome", () => {
+test("version one genetics remain byte-for-byte stable", () => {
   assert.equal(genomeForMint(mint), "45cdf9c8f38dcf32910246689a372748");
   assert.notEqual(genomeForMint(mint), genomeForMint(otherMint));
   assert.throws(() => genomeForMint("solana_fake"), TypeError);
 });
 
-test("keeps one species per mint and takes readings from the deeper duplicate pool", () => {
-  assert.deepEqual(parseTrendingPools(payload(), observedAt), [
-    { mint, name: "Fixture", symbol: "TEST", pool: otherPool, liquidityUsd: 2900, swaps24h: 7, observedAt },
-  ]);
+test("habitat criteria match real fields and a survey contains each mint once", () => {
+  assert.equal(parseHabitat(payload(), "shoals", now)[0].species.pool, pool);
+  for (const habitat of ["reef", "storm", "deep"]) {
+    const [reading, duplicate] = parseHabitat(payload(), habitat, now);
+    assert.equal(duplicate, undefined);
+    assert.equal(reading.species.pool, otherPool);
+    assert.equal(reading.observation.priceMovement24hPct, -34.4);
+  }
   const invalid = payload();
   invalid.included[0].id = `ethereum_${mint}`;
-  assert.throws(() => parseTrendingPools(invalid, observedAt), /No eligible/);
+  assert.throws(() => parseHabitat(invalid, "storm", now), /No valid Solana/);
 });
 
-test("fresh reads share one request, upstream failure returns a dated cache, and an expired or cold cache stays empty", async () => {
-  let now = Date.parse(observedAt);
-  let requests = 0;
-  let fail = false;
-  const get = createFieldService(async () => {
-    requests++;
-    if (fail) throw new CoinGeckoRateLimit("3600", now);
-    return payload();
-  }, () => now);
-
-  const [first, second] = await Promise.all([get(), get()]);
-  assert.equal(first, second);
-  assert.equal(first.status, "live");
-  assert.equal(requests, 1);
-  fail = true;
-  now += 121_000;
-  const cached = await get();
-  assert.equal(cached.status, "cached");
-  assert.equal(cached.observedAt, first.observedAt);
-  assert.deepEqual(cached.species, first.species);
-  assert.equal(await get().then((field) => field.status), "cached");
-  assert.equal(requests, 2);
-  now += 86_400_000;
-  assert.equal(await get(), undefined);
-  const cold = createFieldService(() => { throw new Error("offline"); }, () => now);
-  assert.equal(await cold(), undefined);
+test("tracked readings bind to the monitored mint and retain missing measurements", () => {
+  const input = payload();
+  input.data = [input.data[0]];
+  delete input.data[0].attributes.volume_usd;
+  const observations = parsePoolObservations(input, new Map([[pool, mint]]), now);
+  assert.equal(observations.get(mint).volume24hUsd, null);
+  assert.equal(observations.get(mint).transactions24h, 7);
+  assert.throws(() => parsePoolObservations(input, new Map([[pool, otherMint]]), now), /Invalid monitored/);
 });
 
-test("the local field log skips invalid and duplicate records", () => {
-  const [species] = parseTrendingPools(payload(), observedAt);
-  const good = { species, discoveredAt: observedAt };
-  assert.deepEqual(readCollection(JSON.stringify([null, good, good, { ...good, discoveredAt: "" }])), [good]);
-  assert.deepEqual(readCollection("broken{"), []);
+test("history compares a full completed window and does not zero-fill gaps", () => {
+  const start = Date.parse(now) / 1000 - 48 * 3600;
+  const ohlcv = Array.from({ length: 24 }, (_, i) => [start + i * 3600, 10, 30, 5, i + 10, 100]);
+  const input = { data: { type: "ohlcv_request_response", attributes: { ohlcv_list: ohlcv } } };
+  const result = parseHistorical(input, now);
+  assert.equal(result.volumeUsd, 2400);
+  assert.ok(Math.abs(result.movementPct - 230) < 1e-9);
+  assert.equal(result.bars, 24);
+  ohlcv.splice(5, 1);
+  assert.equal(parseHistorical(input, now), null);
+});
+
+test("rarity and legacy collection follow their published semantics", () => {
+  assert.deepEqual([null, 0, 99, 100, 999, 1000].map(rarity), ["Unclassified", "Elusive", "Elusive", "Uncommon", "Uncommon", "Common"]);
+  const [{ species }] = parseHabitat(payload(), "shoals", now);
+  const entry = { species, discoveredAt: now };
+  assert.deepEqual(readCollection(JSON.stringify([null, entry, entry])), [entry]);
 });

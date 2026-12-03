@@ -1,6 +1,6 @@
-# SPØR WILD · First Contact
+# SPØR WILD · The Living Ecosystem
 
-WILD is a standalone Next.js app in the SPØR monorepo. Explore the Violet Veil, scan a signal to reveal its species, and add it to your local field log.
+Explore four CoinGecko-powered Solana habitats, discover and collect living species, compare their observed expressions, and share species and expedition trails.
 
 ## Run locally
 
@@ -11,13 +11,13 @@ npm ci --workspace @spore/wild --workspace @spore/shared
 cp apps/wild/.env.example apps/wild/.env.local
 ```
 
-Set `COINGECKO_API_KEY` in `apps/wild/.env.local` to a CoinGecko Pro key with access to the Onchain trending pools endpoint. Start the app and open [localhost:3000](http://localhost:3000).
+Set `COINGECKO_API_KEY` in `apps/wild/.env.local` to a CoinGecko Pro key with Onchain trending pools, Megafilter, pool observations, and OHLCV access. Start the app and open [localhost:3000](http://localhost:3000).
 
 ```sh
 npm run dev --workspace @spore/wild
 ```
 
-For the production build, stop the dev server and run these commands.
+For a production-mode check, stop the dev server and run:
 
 ```sh
 npm test --workspace @spore/wild
@@ -25,9 +25,17 @@ npm run build --workspace @spore/wild
 npm run start --workspace @spore/wild
 ```
 
-## Field behavior
+The WILD-only SQLite database defaults to `apps/wild/data/wild.sqlite`. Set `WILD_DB_PATH` to an absolute path on a persistent local volume to keep it elsewhere. Keep the database private and use a SQLite-aware backup for the WAL database. When serving WILD through a reverse proxy, set `WILD_PUBLIC_ORIGIN` to the HTTPS origin with no trailing slash so mutation-origin checks, secure cookies, and public sharing previews use the correct address. Local HTTP is supported on loopback.
 
-- The server samples one page of CoinGecko’s trending Solana pools. A pool qualifies when CoinGecko supplies a canonical base-token mint, a token name and symbol, and positive liquidity. If several pools represent the same mint, WILD keeps the reading from the most liquid pool in that response.
-- The Solana mint is the species ID. A versioned SHA-256 seed becomes a 16-byte genome for the existing SPØR morphology and portrait system. Token names, market readings, and pool changes do not affect it.
-- The feed refreshes on demand after two minutes. A provider failure can return a dated, explicitly labeled snapshot for up to 24 hours from process memory. On a cold failure, exploration offers a retry. The local collection stays available.
-- The field log stores each mint once in this browser’s local storage. It keeps the CoinGecko reading and local discovery time from the moment of collection. Clearing site data removes the log. If storage is blocked, the log lasts for the current visit.
+## Ecosystem rules
+
+- Each habitat uses its own CoinGecko criteria and search order. The Shoals follow recently opened pools, the Reef follows long-established active pools, the Storm Belt follows unusually large 24-hour moves, and the Quiet Deep searches pools with low recorded activity. The survey shows the criteria in context.
+- A canonical Solana mint indexes one registry entry. Its genome uses the same version-one derivation as First Contact. The registry pins the first observed eligible pool for that mint so later comparisons use a consistent source.
+- Rarity describes the most recent 24-hour swap count in the pinned pool. Below 100 is Elusive, 100–999 is Uncommon, and at least 1,000 is Common. Missing counts are Unclassified.
+- A verified scan creates a server-side discovery. A unique first claim per mint is awarded in the same database transaction. Collecting adds the verified discovery to the explorer’s field log. Guests can name their expedition and keep the same discoveries, collection, and lineage. First Contact browser records remain a separate local archive.
+- Public profile and species links show verified records. An invited guest who scans a species adds that actual discovery to the inviter’s public trail. Handles and named field logs are public. The account uses a handle and passphrase, without an email address.
+- Living expression combines the latest observed pool metrics with an earlier archived reading or a complete historical 24-hour window of hourly OHLCV bars. Motion, color, and glow respond to the readings while genetics stay fixed. When data is missing, the app keeps the last recorded observation where available and labels gaps explicitly.
+
+## Runtime limits
+
+This iteration uses a single SQLite database for one WILD deployment. Provider calls share persistent cooldowns and budgets of 12 per minute and 320 per 24-hour window. Habitats use one provider page per survey and refresh on demand after 30 minutes. A failed upstream call can fall back to a dated survey for up to 24 hours. Observation refresh batches at most 20 pinned pools, and species pages request historical data on demand. There is no continuous background polling of every species or email-based account recovery.
