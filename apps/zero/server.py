@@ -50,7 +50,7 @@ def market_for(mint):
 
 class Handler(BaseHTTPRequestHandler):
     def reply(self, status, body, mime="application/json"):
-        if mime == "application/json":
+        if not isinstance(body, bytes):
             body = json.dumps(body, allow_nan=False).encode()
         self.send_response(status)
         self.send_header("Content-Type", mime)

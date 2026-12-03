@@ -1,7 +1,27 @@
 [
-  {"symbol":"JUP","name":"Jupiter","mint":"JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"},
-  {"symbol":"HONEY","name":"Hivemapper","mint":"4vMsoUT2BWatFweudnQM1xedRLfJgJ7hswhcpz4xgBTy"},
-  {"symbol":"BONK","name":"Bonk","mint":"DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"},
-  {"symbol":"PYTH","name":"Pyth Network","mint":"HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3"},
-  {"symbol":"JTO","name":"Jito","mint":"jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL"}
+  {
+    "symbol": "JUP",
+    "name": "Jupiter",
+    "mint": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"
+  },
+  {
+    "symbol": "HONEY",
+    "name": "Hivemapper",
+    "mint": "4vMsoUT2BWatFweudnQM1xedRLfJgJ7hswhcpz4xgBTy"
+  },
+  {
+    "symbol": "BONK",
+    "name": "Bonk",
+    "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
+  },
+  {
+    "symbol": "PYTH",
+    "name": "Pyth Network",
+    "mint": "HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3"
+  },
+  {
+    "symbol": "JTO",
+    "name": "Jito",
+    "mint": "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL"
+  }
 ]
