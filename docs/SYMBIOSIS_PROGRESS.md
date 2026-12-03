@@ -42,3 +42,12 @@ The local fixture MongoDB has no chain credentials or funds.
 
 See [measured hardening results](SYMBIOSIS_HARDENING.md) and
 [the rollout/device walkthrough](SYMBIOSIS.md#devnet-rollout-and-device-walkthrough).
+
+## Visual refinement
+
+- [x] Compare uniform drift and articulated anatomy with a development-only
+  lab and fixed genomes across all ten families.
+- [x] Refine the public observatory, preserve mobile's flattened render cache
+  and exercise the full habitat lifecycle against isolated synthetic inputs.
+
+See the [visual review and reproduction steps](SYMBIOSIS_VISUAL_REFINEMENT.md).

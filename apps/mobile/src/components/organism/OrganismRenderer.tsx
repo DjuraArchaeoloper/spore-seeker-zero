@@ -24,6 +24,7 @@ import Animated, {
   cancelAnimation,
   Easing,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
   withRepeat,
   withSequence,
@@ -35,7 +36,7 @@ import {
   createOrganismRenderPlan,
   createPresenceGlowPlan,
   genomeToHex,
-  habitatExpression,
+  organismPhysiology,
   phenotypeFromGenome,
   validateGenomeBytes,
   type GenomeInput,
@@ -160,11 +161,28 @@ function OrganismRendererCore({
   });
   const reduceMotion = useReduceMotion();
   const motionEnabled = animated && !reduceMotion;
-  const expression = habitatExpression(animated ? observation ?? null : null);
-  const hasObservation = expression.state !== "unavailable";
-  const membraneScale = hasObservation ? 1 + (expression.membrane - 0.5) * 0.12 : 1;
-  const pulsePeriod = phenotype.motion.periodMs * (hasObservation ? 1.25 - expression.pulse * 0.5 : 1);
-  const stressFactor = hasObservation ? 0.85 + expression.stress * 0.5 : 1;
+  const physiology = useMemo(() => organismPhysiology({
+    family,
+    genomePeriodMs: phenotype.motion.periodMs,
+    observation: animated ? observation ?? null : null,
+  }), [animated, family, observation, phenotype.motion.periodMs]);
+  const hasObservation = physiology.active;
+  const idlePeriod = phenotype.motion.periodMs;
+  const pulsePeriod = hasObservation ? physiology.periodMs : idlePeriod * IDLE_BREATH_PERIOD_MULTIPLIER;
+  const floatPeriod = hasObservation ? physiology.periodMs : idlePeriod;
+  const tissueImage = images[physiology.tissue];
+  const tissueTransform = {
+    fins: displayRenderPlan.finTransform,
+    tendrils: displayRenderPlan.tendrilTransform,
+    surface: displayRenderPlan.internalFilamentTransform,
+    core: displayRenderPlan.coreTransform,
+  }[physiology.tissue];
+  const tissueMatrix = {
+    fins: filamentMatrix,
+    tendrils: colorMatrix,
+    surface: filamentMatrix,
+    core: coreMatrix,
+  }[physiology.tissue];
   const driftXPhase = useSharedValue(IDLE_DRIFT_X_PHASE);
   const driftYPhase = useSharedValue(IDLE_DRIFT_Y_PHASE);
   const breathPhase = useSharedValue(IDLE_BREATH_PHASE);
@@ -209,19 +227,19 @@ function OrganismRendererCore({
     swayPhase.value = IDLE_SWAY_PHASE;
     driftXPhase.value = createIdlePhaseLoop(
       IDLE_DRIFT_X_PHASE,
-      phenotype.motion.periodMs * IDLE_DRIFT_X_PERIOD_MULTIPLIER
+      floatPeriod * IDLE_DRIFT_X_PERIOD_MULTIPLIER
     );
     driftYPhase.value = createIdlePhaseLoop(
       IDLE_DRIFT_Y_PHASE,
-      phenotype.motion.periodMs * IDLE_DRIFT_Y_PERIOD_MULTIPLIER
+      floatPeriod * IDLE_DRIFT_Y_PERIOD_MULTIPLIER
     );
     breathPhase.value = createIdlePhaseLoop(
       IDLE_BREATH_PHASE,
-      pulsePeriod * IDLE_BREATH_PERIOD_MULTIPLIER
+      pulsePeriod
     );
     swayPhase.value = createIdlePhaseLoop(
       IDLE_SWAY_PHASE,
-      phenotype.motion.periodMs * IDLE_SWAY_PERIOD_MULTIPLIER
+      floatPeriod * IDLE_SWAY_PERIOD_MULTIPLIER
     );
 
     return () => {
@@ -230,27 +248,36 @@ function OrganismRendererCore({
       cancelAnimation(breathPhase);
       cancelAnimation(swayPhase);
     };
-  }, [breathPhase, driftXPhase, driftYPhase, motionEnabled, phenotype.motion.periodMs, pulsePeriod, swayPhase]);
+  }, [breathPhase, driftXPhase, driftYPhase, floatPeriod, motionEnabled, pulsePeriod, swayPhase]);
 
   const organismMotion = useAnimatedStyle(() => {
     const driftXWave = motionEnabled ? Math.sin(driftXPhase.value * TWO_PI) : 0;
     const driftYWave = motionEnabled ? Math.sin(driftYPhase.value * TWO_PI) : 0;
     const breathWave = motionEnabled ? Math.sin(breathPhase.value * TWO_PI) : 0;
-    const swayWave = motionEnabled ? Math.sin(swayPhase.value * TWO_PI) : 0;
-    const breathScaleX = 1 + breathWave * breathScaleAmplitude * IDLE_BREATH_SCALE_X_MULTIPLIER;
-    const breathScaleY = 1 + breathWave * breathScaleAmplitude;
+    const swayAngle = motionEnabled ? swayPhase.value * TWO_PI : 0;
+    const swayWave = motionEnabled ? Math.sin(swayAngle) : 0;
+    const tension = motionEnabled ? Math.sin(swayAngle * 2) * physiology.tension * 0.16 : 0;
+    const breathX = hasObservation ? physiology.breathX : breathScaleAmplitude * IDLE_BREATH_SCALE_X_MULTIPLIER;
+    const breathY = hasObservation ? physiology.breathY : breathScaleAmplitude;
+    const roll = hasObservation ? (physiology.rollDegrees * Math.PI) / 180 : Math.min(rootSwayRad, swayAmplitudeRad);
 
     return {
       opacity: IDLE_OPACITY_BASE + Math.max(0, breathWave) * IDLE_OPACITY_LIFT,
       transform: [
-        { translateX: driftXWave * rootFloatPx * IDLE_DRIFT_X_AMPLITUDE_MULTIPLIER },
-        { translateY: driftYWave * rootFloatPx * IDLE_DRIFT_Y_AMPLITUDE_MULTIPLIER },
-        { rotate: `${swayWave * Math.min(rootSwayRad, swayAmplitudeRad) * stressFactor}rad` },
-        { scaleX: breathScaleX * membraneScale },
-        { scaleY: breathScaleY }
+        { translateX: driftXWave * rootFloatPx * IDLE_DRIFT_X_AMPLITUDE_MULTIPLIER * (hasObservation ? physiology.driftX : 1) },
+        { translateY: driftYWave * rootFloatPx * IDLE_DRIFT_Y_AMPLITUDE_MULTIPLIER * (hasObservation ? physiology.driftY : 1) },
+        { rotate: `${(swayWave + tension) * roll}rad` },
+        { scaleX: (1 + breathWave * breathX) * physiology.expandX },
+        { scaleY: (1 + breathWave * breathY) * physiology.expandY },
       ]
     };
-  }, [breathScaleAmplitude, membraneScale, motionEnabled, rootFloatPx, rootSwayRad, stressFactor, swayAmplitudeRad]);
+  }, [breathScaleAmplitude, hasObservation, motionEnabled, physiology, rootFloatPx, rootSwayRad, swayAmplitudeRad]);
+
+  const tissueOpacity = useDerivedValue(() => {
+    if (!motionEnabled) return physiology.tissueOpacity * 0.48;
+    const tide = (1 + Math.sin((breathPhase.value - physiology.lag) * TWO_PI)) * 0.5;
+    return physiology.tissueOpacity * (0.30 + tide * 0.70);
+  }, [motionEnabled, physiology.lag, physiology.tissueOpacity]);
 
   return (
     <Animated.View
@@ -273,23 +300,23 @@ function OrganismRendererCore({
             }
           ]}
         >
-          <Group opacity={hasObservation ? 0.58 + expression.glow * 0.42 : 1}>
+          <Group opacity={physiology.light}>
             <PresenceGlow size={rendererSize} />
           </Group>
           <Image fit="fill" height={rendererSize} image={flattenedImage} width={rendererSize} x={0} y={0} />
-          {hasObservation && images.surface ? (
+          {hasObservation && tissueImage ? (
             <Group
-              opacity={expression.surface * 0.12}
+              opacity={tissueOpacity}
               origin={toSkiaPoint(displayRenderPlan.center)}
               transform={toSkiaTransforms(displayRenderPlan.biologicalTransform)}
               blendMode="screen"
             >
               <Group
                 origin={toSkiaPoint(displayRenderPlan.center)}
-                transform={toSkiaTransforms(displayRenderPlan.internalFilamentTransform)}
+                transform={toSkiaTransforms(tissueTransform)}
               >
-                <Image fit="fill" height={rendererSize} image={images.surface} width={rendererSize} x={0} y={0}>
-                  <ColorMatrix matrix={filamentMatrix} />
+                <Image fit="fill" height={rendererSize} image={tissueImage} width={rendererSize} x={0} y={0}>
+                  <ColorMatrix matrix={tissueMatrix} />
                 </Image>
               </Group>
             </Group>
@@ -835,7 +862,7 @@ function useSelectedFamilyImages(assets: CreatureLayerAssets): CreatureImages {
 }
 
 function useReduceMotion() {
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(true);
 
   useEffect(() => {
     let mounted = true;
@@ -844,7 +871,7 @@ function useReduceMotion() {
       if (mounted) {
         setReduceMotion(enabled);
       }
-    });
+    }).catch(() => {});
 
     const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduceMotion);
 

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { habitatObservationState } from "@spore/shared/habitat";
 import assert from "node:assert/strict";
 import test from "node:test";
 import mongoose from "mongoose";
@@ -172,4 +173,70 @@ test("local Mongo enforces catalogue and assignment invariants", { skip: !port }
   const empty = await maintainHabitats(recoveryConfig, "synthetic-key");
   assert.equal(empty.published, true);
   assert.equal((await db.catalogues.findOne({ scope: recoveryConfig.scope })).pools.length, 0);
+
+
+  // Start with a finalized fixture birth and drive discovery through the same
+  // maintenance entry point that production uses. CoinGecko responses are synthetic.
+  const lifecycleProgram = address(103);
+  const lifecycleConfig = { ...config, scope: `devnet:${lifecycleProgram}` };
+  const newborn = { ...organism(10, -0.03), identityNamespaceProgramId: lifecycleProgram };
+  await OrganismIndexModel.collection.insertOne(newborn);
+  process.env.SPORE_PROGRAM_ID = lifecycleProgram;
+  const readHabitat = async () => (await loadHabitats([newborn])).get(newborn.organismPda);
+  const releaseGate = () => db.jobs.updateOne({ _id: lifecycleConfig.scope }, { $set: { nextRunAt: time(-1) } });
+  assert.deepEqual(await readHabitat(), { state: "pending" });
+
+  let phase = "discover";
+  mockFetch.mock.mockImplementation(async (url) => {
+    const path = new URL(url).pathname;
+    if (phase === "outage") return new Response(null, { status: 503 });
+    assert.equal(path.includes("/multi/"), phase !== "discover");
+    return Response.json({ data: [{
+      id: pool.pool.id,
+      type: "pool",
+      attributes: {
+        address: poolAddress,
+        name: "Synthetic lifecycle / SOL",
+        pool_created_at: time(-27).toISOString(),
+        reserve_in_usd: phase === "recover" ? "74000" : "34000",
+        volume_usd: { h24: "4200" },
+        transactions: { h24: { buys: 61, sells: 14 } },
+        price_change_percentage: { h24: "8" },
+      },
+      relationships: {
+        base_token: { data: { type: "token", id: `solana_${address(101)}` } },
+        quote_token: { data: { type: "token", id: "solana_So11111111111111111111111111111111111111112" } },
+      },
+    }] });
+  });
+  const first = await maintainHabitats(lifecycleConfig, "synthetic-key");
+  assert.equal(first.published, true);
+  assert.deepEqual(first.failures, []);
+  const assigned = await readHabitat();
+  assert.equal(assigned.state, "assigned");
+  assert.equal(assigned.baselineBasis, "discovery");
+  assert.equal(assigned.current, null);
+
+  phase = "refresh";
+  await releaseGate();
+  assert.equal((await maintainHabitats(lifecycleConfig, "synthetic-key")).observations, 1);
+  const fresh = await readHabitat();
+  assert.equal(fresh.current.reserveUsd, 34_000);
+
+  phase = "outage";
+  await releaseGate();
+  assert.deepEqual((await maintainHabitats(lifecycleConfig, "synthetic-key")).failures, ["observations"]);
+  assert.deepEqual(await readHabitat(), fresh);
+  assert.equal(habitatObservationState(fresh.current, Date.parse(fresh.current.observedAt) + 600_000), "stale");
+
+  phase = "recover";
+  await releaseGate();
+  assert.equal((await maintainHabitats(lifecycleConfig, "synthetic-key")).observations, 1);
+  const recoveredBirth = await readHabitat();
+  assert.equal(recoveredBirth.current.reserveUsd, 74_000);
+  assert.deepEqual(recoveredBirth.baseline, assigned.baseline);
+  assert.equal(recoveredBirth.catalogueHash, assigned.catalogueHash);
+  assert.equal(recoveredBirth.assignedAt, assigned.assignedAt);
+  assert.equal(recoveredBirth.pool.id, assigned.pool.id);
+  assert.equal(await db.catalogues.countDocuments({ scope: lifecycleConfig.scope }), 1);
 });

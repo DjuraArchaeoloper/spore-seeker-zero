@@ -1,0 +1,74 @@
+.portrait {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  aspect-ratio: 1;
+  transform: scale(var(--width), var(--height));
+}
+
+.portrait :global(.organismComposite) {
+  animation: suspended var(--cycle) var(--sample) ease-in-out infinite;
+}
+
+.portrait :global(.organismBiology) {
+  filter: hue-rotate(var(--pigment-angle)) saturate(var(--pigment-saturation));
+}
+
+.portrait :global(.organismLight) {
+  inset: 15% 7% 13%;
+}
+
+.portrait :global(.creatureCore),
+.portrait :global(.surfaceFilaments) {
+  animation: perfuse var(--cycle) var(--lag) ease-in-out infinite;
+}
+
+.portrait[data-tissue="fins"] :global(.creatureMembrane) {
+  animation: mantle var(--cycle) var(--lag) ease-in-out infinite;
+}
+
+.portrait[data-tissue="tendrils"] :global(.creatureTendrils) {
+  animation: trail var(--cycle) var(--lag) ease-in-out infinite;
+}
+
+.portrait[data-tissue="surface"] :global(.creatureSurface) {
+  animation: perfuse var(--cycle) var(--lag) ease-in-out infinite;
+}
+
+.portrait[data-tissue="core"] :global(.creatureCore) {
+  animation-name: contract;
+}
+
+.portrait[data-paused="true"] :global(.organismComposite),
+.portrait[data-paused="true"] :global(.creatureLayer),
+.portrait[data-paused="true"] :global(.surfaceFilaments) {
+  animation-play-state: paused !important;
+}
+
+@keyframes suspended {
+  0%, 100% { translate: 0 0; rotate: var(--counterturn); scale: var(--exhale-x) var(--exhale-y); }
+  46% { translate: var(--slide) var(--lift); rotate: var(--turn); scale: var(--widen) var(--rise); }
+  73% { rotate: var(--tension); }
+}
+@keyframes mantle {
+  0%, 100% { scale: 1 1; }
+  49% { scale: var(--tissue-move) var(--rise); rotate: var(--tension); }
+}
+@keyframes trail {
+  0%, 100% { rotate: var(--counterturn); }
+  66% { rotate: var(--turn); scale: 1 var(--tissue-move); }
+}
+@keyframes perfuse {
+  0%, 100% { filter: brightness(var(--resting-energy)); }
+  42% { filter: brightness(var(--energy)); }
+}
+@keyframes contract {
+  0%, 100% { filter: brightness(var(--resting-energy)); scale: 1; }
+  32% { filter: brightness(var(--energy)); scale: var(--tissue-move); }
+  70% { filter: brightness(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .portrait :global(.organismComposite),
+  .portrait :global(.creatureLayer),
+  .portrait :global(.surfaceFilaments) { animation: none !important; }
+}

@@ -27,13 +27,14 @@ export function SeekerZeroHero() {
 }
 
 export function CreaturePortrait({
-  model, layers, label, light = 1, surface = 1,
+  model, layers, label, light = 1, surface = 1, imageSizes,
 }: {
   model: OrganismRenderModel;
   layers: Record<CreatureLayer, WebImageAsset>;
   label: string;
   light?: number;
   surface?: number;
+  imageSizes?: string;
 }) {
   const { plan } = model;
   return (
@@ -43,6 +44,7 @@ export function CreaturePortrait({
         <div className="organismBiology" style={{ transform: cssTransform(plan.biologicalTransform) }}>
           <CreatureImage
             asset={layers.glow}
+            sizes={imageSizes}
             className="creatureLayer creatureGlow creatureHalo"
             style={{
               opacity: format(plan.haloOpacity),
@@ -51,6 +53,7 @@ export function CreaturePortrait({
           />
           <CreatureImage
             asset={layers.glow}
+            sizes={imageSizes}
             className="creatureLayer creatureGlow"
             style={{
               opacity: format(Math.min(1, plan.glowOpacity * light)),
@@ -60,12 +63,14 @@ export function CreaturePortrait({
           <div className="baseAnatomy" style={{ opacity: format(plan.baseAnatomyOpacity) }}>
             <CreatureImage
               asset={layers.fins}
-              className="creatureLayer"
+              sizes={imageSizes}
+              className="creatureLayer creatureMembrane"
               style={{ transform: cssTransform(plan.finTransform) }}
             />
             <CreatureImage
               asset={layers.fins}
-              className="creatureLayer finAccent"
+              sizes={imageSizes}
+              className="creatureLayer creatureMembrane finAccent"
               style={{
                 opacity: format(plan.finAccentOpacity),
                 transform: cssTransform([
@@ -78,13 +83,15 @@ export function CreaturePortrait({
             />
             <CreatureImage
               asset={layers.body}
+              sizes={imageSizes}
               className="creatureLayer"
               style={{ transform: cssTransform(plan.bodyTransform) }}
             />
           </div>
           <CreatureImage
             asset={layers.tendrils}
-            className="creatureLayer"
+            sizes={imageSizes}
+            className="creatureLayer creatureTendrils"
             style={{
               opacity: format(plan.tendrilOpacity),
               transform: cssTransform(plan.tendrilTransform)
@@ -92,13 +99,14 @@ export function CreaturePortrait({
           />
           <CreatureImage
             asset={layers.core}
+            sizes={imageSizes}
             className="creatureLayer creatureCore"
             style={{
-              opacity: format(plan.coreOpacity),
+              opacity: `calc(${format(plan.coreOpacity)} * var(--core-exposure, 1))`,
               transform: cssTransform(plan.coreTransform)
             }}
           />
-          <SurfaceLayers plan={plan} asset={layers.surface} surface={surface} />
+          <SurfaceLayers plan={plan} asset={layers.surface} surface={surface} sizes={imageSizes} />
           <SensoryNodes nodes={plan.sensoryNodes} size={plan.size} color={model.colorPlan.nodeColor} />
           {model.showMoustache ? <Moustache plan={plan} /> : null}
         </div>
@@ -107,14 +115,16 @@ export function CreaturePortrait({
   );
 }
 
-function SurfaceLayers({ plan, asset, surface }: {
+function SurfaceLayers({ plan, asset, surface, sizes }: {
   plan: OrganismRenderModel["plan"];
   asset: WebImageAsset;
   surface: number;
+  sizes?: string;
 }) {
   const internal = (
     <CreatureImage
       asset={asset}
+      sizes={sizes}
       className="creatureLayer surfaceFilaments"
       style={{
         opacity: format(plan.internalFilamentOpacity),
@@ -130,6 +140,7 @@ function SurfaceLayers({ plan, asset, surface }: {
         <CreatureImage
           key={`surface-layer-${index}`}
           asset={asset}
+          sizes={sizes}
           className="creatureLayer creatureSurface"
           style={{
             opacity: format(Math.min(1, layer.opacity * surface)),
@@ -192,10 +203,12 @@ function Moustache({ plan }: { plan: OrganismRenderModel["plan"] }) {
 function CreatureImage({
   asset,
   className,
+  sizes,
   style
 }: {
   asset: WebImageAsset;
   className: string;
+  sizes?: string;
   style?: CSSProperties;
 }) {
   return (
@@ -207,7 +220,7 @@ function CreatureImage({
       draggable={false}
       height={asset.height}
       src={asset}
-      sizes={className === "creatureMoustache" ? "72px" : "(max-width: 752px) 100vw, 640px"}
+      sizes={className === "creatureMoustache" ? "72px" : sizes ?? "(max-width: 752px) 100vw, 640px"}
       style={style}
       width={asset.width}
     />

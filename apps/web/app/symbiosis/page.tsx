@@ -50,7 +50,7 @@ export default async function ObservatoryPage({ searchParams }: {
       </header>
       <div className={styles.intro}>
         <h1>Symbiosis</h1>
-        <p>Every new organism can discover a Solana pool. Its environment shapes how it moves, glows, and breathes.</p>
+        <p>A living archive of the SPØR species and the Solana habitats it discovers.</p>
       </div>
       {selected ? <SpecimenPlate key={selected.number} specimen={selected} checkedAt={Date.now()} /> : (
         <div className={styles.empty}>

@@ -1,17 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   COINGECKO_ATTRIBUTION_URL,
   geckoTerminalPoolUrl,
   createOrganismRenderModel,
-  habitatExpression,
+  habitatObservationState,
   habitatUsd,
   type HabitatObservation,
   type ObservatoryResponse,
 } from "@spore/shared";
-import { CreaturePortrait } from "../SeekerZeroHero";
-import { creatureLayers } from "./creatureLayers";
+import { LivingPortrait } from "./LivingPortrait";
 import styles from "./observatory.module.css";
 
 type Specimen = NonNullable<ObservatoryResponse["selected"]>;
@@ -24,14 +23,14 @@ export function SpecimenPlate({ specimen, checkedAt }: { specimen: Specimen; che
   const habitat = specimen.habitat?.state === "assigned" ? specimen.habitat : null;
   const [mode, setMode] = useState<"baseline" | "latest">(habitat && !habitat.current ? "baseline" : "latest");
   const [now, setNow] = useState(checkedAt);
+  const [paused, setPaused] = useState(false);
   const model = useMemo(() => createOrganismRenderModel(specimen.genome), [specimen.genome]);
   const poolUrl = habitat ? geckoTerminalPoolUrl(habitat.pool) : null;
   const baseline = mode === "baseline";
   const reading = habitat ? (baseline ? habitat.baseline : habitat.current) : null;
-  const expression = habitatExpression(reading, now);
-  const observed = expression.state !== "unavailable";
+  const state = habitatObservationState(reading, now);
   const code = `#${specimen.number.padStart(6, "0")}`;
-  const name = specimen.number === "0" ? "Seeker Zero" : "Seekerborne";
+  const family = model.phenotype.family.replaceAll("-", " ");
 
   useEffect(() => {
     if (!habitat) return;
@@ -39,33 +38,27 @@ export function SpecimenPlate({ specimen, checkedAt }: { specimen: Specimen; che
     return () => clearInterval(timer);
   }, [habitat]);
 
-  const light = observed ? 0.58 + expression.glow * 0.42 : 1;
-  const variables = {
-    "--membrane": observed ? 1 + (expression.membrane - 0.5) * 0.12 : 1,
-    "--pulse": `${observed ? 12 - expression.pulse * 5 : 12}s`,
-    "--stress": `${observed ? 0.2 + expression.stress * 0.7 : 0.2}deg`,
-  } as CSSProperties;
-
   return (
     <section className={styles.plate} aria-labelledby="specimen-title">
-      <div className={styles.creatureFrame}>
-        <div className={styles.creature} style={variables}>
-          <CreaturePortrait
-            label={`${name} ${code}`}
-            model={model}
-            layers={creatureLayers[model.phenotype.family]}
-            light={light}
-            surface={observed ? 0.89 + expression.surface * 0.25 : 1}
-          />
+      <figure className={styles.chamber}>
+        <div className={styles.aperture} aria-hidden="true" />
+        <div className={styles.creature}>
+          <LivingPortrait model={model} label={`${family} specimen ${code}`}
+            observation={reading} now={now} paused={paused}
+            imageSizes="(max-width: 752px) 76vw, 590px" />
         </div>
-        <span className={styles.plateCaption}>GEN {specimen.generation} · {code}</span>
-      </div>
+        <figcaption className={styles.plateCaption}>
+          <span>{code} · Gen {specimen.generation}</span>
+          <button type="button" className={styles.motionButton} aria-pressed={paused}
+            onClick={() => setPaused(!paused)}>{paused ? "Resume motion" : "Pause motion"}</button>
+        </figcaption>
+      </figure>
+
       <div className={styles.reading}>
-        <p className={styles.label}>{name}</p>
-        <h2 id="specimen-title">{habitat?.pool.label ?? code}</h2>
+        <h2 id="specimen-title">{specimen.number === "0" ? "Seeker Zero" : family}</h2>
         {habitat ? (
           <>
-            <p className={styles.quiet}>Solana pool · Backend-recorded association</p>
+            <p className={styles.pool}>{habitat.pool.label}</p>
             <div className={styles.toggle} role="group" aria-label="Observation">
               <button type="button" aria-pressed={!baseline} onClick={() => setMode("latest")}>Latest</button>
               <button type="button" aria-pressed={baseline} onClick={() => setMode("baseline")}>Baseline</button>
@@ -73,23 +66,19 @@ export function SpecimenPlate({ specimen, checkedAt }: { specimen: Specimen; che
             <div className={styles.observation} aria-live="polite">
               <p className={styles.label}>
                 {baseline ? (habitat.baselineBasis === "discovery" ? "Discovery observation" : "Prior catalogue observation")
-                  : expression.state === "unavailable" ? "Reading unavailable" : expression.state === "stale" ? "Last known reading" : "Recent reading"}
+                  : state === "unavailable" ? "Reading unavailable" : state === "stale" ? "Last known reading" : "Recent reading"}
               </p>
               {reading ? (
-                <>
-                  <p className={styles.quiet}>
-                    <time dateTime={reading.observedAt}>{timestamp.format(new Date(reading.observedAt))} UTC</time>
-                  </p>
-                  <Metrics reading={reading} />
-                </>
-              ) : <p className={styles.quiet}>The baseline is available while this habitat awaits a refresh.</p>}
+                <time dateTime={reading.observedAt}>{timestamp.format(new Date(reading.observedAt))} UTC</time>
+              ) : <p>The baseline is available while this habitat awaits a refresh.</p>}
             </div>
             <details className={styles.record}>
-              <summary>Habitat record</summary>
-              <dl>
+              <summary>Habitat readings</summary>
+              {reading ? <Metrics reading={reading} /> : <p>No reading available.</p>}
+              <dl className={styles.association}>
                 <dt>Pool address</dt><dd>{habitat.pool.address}</dd>
                 <dt>Catalogue</dt><dd>{habitat.catalogueVersion}</dd>
-                <dt>Assigned</dt><dd>{timestamp.format(new Date(habitat.assignedAt))} UTC</dd>
+                <dt>Recorded by SPØR</dt><dd>{timestamp.format(new Date(habitat.assignedAt))} UTC</dd>
               </dl>
               {poolUrl ? <a className={styles.source} href={poolUrl}>View pool on GeckoTerminal</a> : null}
             </details>
