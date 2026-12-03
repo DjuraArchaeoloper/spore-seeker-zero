@@ -14,14 +14,15 @@ function AnimalPlate({ profile, animate, label, observation, className }: {
   className: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const artist = useCreatureArtist();
+  const preview = useCreatureArtist();
+  const artist = preview?.isAuthoredFamily(profile.kind) ? preview : preview === undefined ? undefined : null;
   const activity = observation?.transactions24h ?? null;
   const movement = observation?.priceMovement24hPct ?? null;
   const volume = observation?.volume24hUsd ?? null;
   useEffect(() => {
     const element = ref.current;
     const ctx = element?.getContext("2d");
-    if (!element || !ctx) return;
+    if (!element || !ctx || artist === undefined) return;
     const image = artist ? null : sprite(profile);
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let frame = 0;
@@ -40,7 +41,7 @@ function AnimalPlate({ profile, animate, label, observation, className }: {
         const seconds = animate && !motion.matches ? now * .001 : 0;
         const radius = center * ((animate ? .87 : .95) + flare);
         if (artist) {
-          if (animate) artist.paint(ctx!, profile, [0, 0], radius, 1, seconds, 1, effort, "portrait");
+          if (animate) artist.paint(ctx!, profile, [0, 0], radius, -1, seconds, 1, effort, "portrait");
           else ctx!.drawImage(artist.still(profile), -center, -center, center * 2, center * 2);
         } else if (image) {
           swimmer(ctx!, profile, image, [0, 0], radius, 1, seconds, 1, effort);
@@ -65,7 +66,7 @@ function AnimalPlate({ profile, animate, label, observation, className }: {
     return () => { cancelAnimationFrame(frame); observer?.disconnect(); motion.removeEventListener("change", restart); };
   }, [artist, profile, animate, activity, movement, volume]);
 
-  return <canvas ref={ref} data-renderer={artist?.MENAGERIE_VERSION} className={className} width={animate ? 360 : 160} height={animate ? 360 : 160}
+  return <canvas ref={ref} data-renderer={artist === undefined ? "pending" : artist?.AUTHORED_VERSION} className={className} width={animate ? 360 : 160} height={animate ? 360 : 160}
     role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} />;
 }
 

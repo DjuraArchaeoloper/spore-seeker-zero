@@ -1,4 +1,6 @@
-# Menagerie creature system
+# Prior procedural Menagerie study
+
+The 58-species study is retained as a comparison. The active development atlas now opens the [authored anatomical pilot](authored/README.md). The instructions and measurements below describe the earlier study.
 
 Run the WILD development server from the repository root.
 

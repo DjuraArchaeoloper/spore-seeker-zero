@@ -23,6 +23,8 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
   onRoam: () => void;
 }) {
   const artist = useCreatureArtist();
+  const activeArtist = useRef(artist);
+  activeArtist.current = artist;
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const cameraLayer = useRef<HTMLDivElement>(null);
@@ -50,7 +52,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
     const creatures: Diver[] = signals.map((signal, index) => ({
       signal, index, model: anatomy(signal.mint), radius: 0, x: 0, y: 0, heading: 1, effort: 1,
     }));
-    if (!artist) for (const creature of creatures) sprite(creature.model);
+    if (activeArtist.current === null) for (const creature of creatures) sprite(creature.model);
 
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
     const water = waters[habitat];
@@ -72,14 +74,16 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
     let gesture: Gesture | undefined;
     let pointer: { x: number; y: number } | undefined;
 
+    let renderedWith = activeArtist.current;
     const resize = () => {
       const rect = field.getBoundingClientRect();
       width = Math.max(1, rect.width);
       height = Math.max(1, rect.height);
-      const density = Math.min(artist && width < 620 ? 1.35 : 1.55, window.devicePixelRatio || 1);
+      const density = Math.min(activeArtist.current && width < 620 ? 1.35 : 1.55, window.devicePixelRatio || 1);
       surface.width = Math.round(width * density);
       surface.height = Math.round(height * density);
       context?.setTransform(density, 0, 0, density, 0, 0);
+      renderedWith = activeArtist.current;
       lastParallax = -1;
     };
     resize();
@@ -175,6 +179,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
     pointerEvent.current = onPointer;
 
     function frame(timestamp: number) {
+      if (activeArtist.current !== renderedWith) resize();
       const dt = previous ? clamp((timestamp - previous) / 1000, 0, .055) : 0;
       previous = timestamp;
       if (!reduce.matches) time += dt;
@@ -241,10 +246,10 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
             context.closePath();
             context.fill();
           }
-          if (artist) {
-            artist.paint(context, creature.model, [point.x, point.y], creature.radius, creature.heading, time, visibility,
+          if (renderedWith?.isAuthoredFamily(creature.model.kind)) {
+            renderedWith.paint(context, creature.model, [point.x, point.y], creature.radius, creature.heading, time, visibility,
               creature.effort, creature.radius < 53 ? "thumbnail" : "field", reduce.matches);
-          } else {
+          } else if (renderedWith !== undefined) {
             swimmer(context, creature.model, sprite(creature.model), [point.x, point.y], creature.radius,
               creature.heading, time, visibility, creature.effort);
           }
@@ -290,7 +295,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
       pointerEvent.current = undefined;
       controls.current = undefined;
     };
-  }, [artist, habitat, signals]);
+  }, [habitat, signals]);
 
   function keyboard(event: KeyboardEvent<HTMLDivElement>) {
     if (event.target !== event.currentTarget || event.repeat) return;
@@ -314,7 +319,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
       onPointerCancel={(event) => pointerEvent.current?.(event, "end")}
       onLostPointerCapture={(event) => pointerEvent.current?.(event, "end")}
       onPointerLeave={(event) => pointerEvent.current?.(event, "leave")}>
-      <canvas ref={canvas} aria-hidden="true" data-renderer={artist?.MENAGERIE_VERSION} />
+      <canvas ref={canvas} aria-hidden="true" data-renderer={artist === undefined ? "pending" : artist?.AUTHORED_VERSION} />
       <div ref={marker} className="dive-reticle" aria-hidden="true" hidden><div ref={meter} /><i /></div>
     </div>
     <div className="dive-controls">
