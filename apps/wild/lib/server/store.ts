@@ -11,6 +11,7 @@ import type { Species } from "../species.ts";
 
 export const SURVEY_TTL = 30 * 60_000;
 export const SURVEY_MAX_AGE = 24 * 60 * 60_000;
+export const EXPLORER_COOKIE = "spor_wild_session";
 export const SESSION_SECONDS = 30 * 24 * 3600;
 
 type Actor = { id: string; handle: string | null; invite: string };
@@ -230,11 +231,26 @@ export function openStore(path: string) {
         }
       });
     },
-    browse(limit: number, offset: number) {
+    browse(limit: number, offset: number, search = "") {
+      const selection = search.toLowerCase();
       const rows = db.prepare(`
-        SELECT data, registered_at, current_observation AS observation FROM registry ORDER BY registered_at DESC, mint LIMIT ? OFFSET ?
-      `).all(limit, offset) as RegistryRow[];
+        SELECT data, registered_at, current_observation AS observation FROM registry
+        WHERE ? = '' OR mint = ? OR instr(lower(json_extract(data, '$.name')), ?) > 0
+          OR instr(lower(json_extract(data, '$.symbol')), ?) > 0
+        ORDER BY registered_at DESC, mint LIMIT ? OFFSET ?
+      `).all(selection, search, selection, selection, limit, offset) as RegistryRow[];
       return rows.map(specimen);
+    },
+    guideProgress(explorer: string | undefined, mints: string[]) {
+      const total = Number(db.prepare("SELECT count(*) AS n FROM registry").get()?.n ?? 0);
+      if (!explorer) return { total, collected: 0, marked: [] as string[] };
+      const collected = Number(db.prepare("SELECT count(*) AS n FROM collections WHERE explorer_id = ?").get(explorer)?.n ?? 0);
+      const lookup = db.prepare("SELECT 1 FROM collections WHERE explorer_id = ? AND mint = ?");
+      return { total, collected, marked: mints.filter((mint) => lookup.get(explorer, mint)) };
+    },
+    inviter(code: string) {
+      const id = invitation(code);
+      return id ? db.prepare("SELECT handle FROM explorers WHERE id = ?").get(id)?.handle as string : undefined;
     },
     history(mint: string, limit: number, offset: number) {
       return (db.prepare(`${discoverySelect} WHERE d.mint = ?
@@ -263,9 +279,9 @@ export function openStore(path: string) {
           const inviter = invitation(invite);
           if (inviter && inviter !== existing.id) db.prepare("UPDATE explorers SET invited_by = ? WHERE id = ? AND invited_by IS NULL").run(inviter, existing.id);
         }
-        db.prepare("INSERT OR IGNORE INTO discoveries VALUES (?, ?, ?, ?)").run(mint, explorer.id, habitat, now);
+        const recorded = db.prepare("INSERT OR IGNORE INTO discoveries VALUES (?, ?, ?, ?)").run(mint, explorer.id, habitat, now);
         db.prepare("INSERT OR IGNORE INTO first_discoveries VALUES (?, ?)").run(mint, explorer.id);
-        return { finding: finding(explorer.id, mint), token: existing ? undefined : session(explorer.id, now) };
+        return { finding: { ...finding(explorer.id, mint), newDiscovery: recorded.changes === 1 }, token: existing ? undefined : session(explorer.id, now) };
       });
     },
     collect(token: string | undefined, mint: string, now: number) {

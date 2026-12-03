@@ -2,12 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { isCanonicalSolanaAddress } from "@spore/shared/habitat";
 import { isHabitat } from "../../../lib/ecosystem";
 import { asRecord } from "../../../lib/species";
-import { getStore, StoreError, SESSION_SECONDS } from "../../../lib/server/store";
+import { EXPLORER_COOKIE, getStore, StoreError, SESSION_SECONDS } from "../../../lib/server/store";
 import { handleOf, hashPassword, validPassword, verifyPassword } from "../../../lib/server/auth";
 
 export const dynamic = "force-dynamic";
 
-const COOKIE = "spor_wild_session";
 const LIMIT = 48;
 const MINUTE = 60_000;
 const MAX_BODY = 4096;
@@ -49,13 +48,13 @@ async function readBody(request: NextRequest) {
 }
 
 function cookie(response: NextResponse, token: string, origin: string, age = SESSION_SECONDS) {
-  response.cookies.set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: origin.startsWith("https:"), path: "/", maxAge: age });
+  response.cookies.set(EXPLORER_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: origin.startsWith("https:"), path: "/", maxAge: age });
   return response;
 }
 
 export async function GET(request: NextRequest) {
   const store = getStore();
-  const actor = store.actor(request.cookies.get(COOKIE)?.value, Date.now());
+  const actor = store.actor(request.cookies.get(EXPLORER_COOKIE)?.value, Date.now());
   const raw = request.nextUrl.searchParams.get("page") ?? "1";
   const page = /^\d{1,5}$/.test(raw) ? Math.max(1, Number(raw)) : 1;
   const collection = actor ? store.collection(actor.id, LIMIT + 1, (page - 1) * LIMIT) : [];
@@ -73,7 +72,7 @@ export async function POST(request: NextRequest) {
   if (!body) return message("Invalid field log request.", 400);
   const store = getStore();
   const now = Date.now();
-  const session = request.cookies.get(COOKIE)?.value;
+  const session = request.cookies.get(EXPLORER_COOKIE)?.value;
   const invite = typeof body.invite === "string" ? body.invite : undefined;
   const actor = store.actor(session, now);
   try {

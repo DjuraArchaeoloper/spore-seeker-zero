@@ -75,6 +75,7 @@ export type Finding = {
   discovery: Discovery;
   first: Discovery;
   collected: boolean;
+  newDiscovery?: boolean;
 };
 
 export type CollectionItem = {

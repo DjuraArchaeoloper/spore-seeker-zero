@@ -45,6 +45,8 @@ if (!isMainThread) {
       const winner = a.finding.discovery.first ? a : b;
       const retry = store.discover(winner.token, "shoals", mint, undefined, now + 1);
       assert.equal(retry.finding.first.discoveredAt, observedAt);
+      assert.equal(winner.finding.newDiscovery, true);
+      assert.equal(retry.finding.newDiscovery, false);
       assert.equal(store.history(mint, 5, 0).length, 2);
     } finally {
       store.close();
@@ -67,6 +69,10 @@ if (!isMainThread) {
       assert.equal(store.actor(guest.token, now), undefined);
       const explorer = store.actor(account, now);
       assert.equal(store.collection(explorer.id)[0].first, true);
+      assert.deepEqual(store.guideProgress(explorer.id, [mint]), { total: 1, collected: 1, marked: [mint] });
+      assert.equal(store.browse(10, 0, "dem")[0].species.mint, mint);
+      assert.deepEqual(store.browse(10, 0, "missing"), []);
+      assert.equal(store.inviter(explorer.invite), "first-explorer");
       assert.equal(store.first(mint).handle, "first-explorer");
       const invited = store.discover(undefined, "shoals", mint, explorer.invite, now + 1);
       assert.equal(invited.finding.discovery.first, false);

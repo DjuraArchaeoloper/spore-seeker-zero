@@ -4,22 +4,20 @@ import type { CatalogueSpecies, Discovery } from "../lib/ecosystem";
 import { HABITATS, rarity } from "../lib/ecosystem";
 import { Icon } from "./Icons";
 import { describe, Thumbnail } from "./Specimen";
+import { GameNav } from "./GameNav";
 
 export function Topbar() {
   return <header className="topbar"><div className="wrap masthead">
     <Link className="brand" href="/" aria-label="SPØR WILD home">
-      <Icon name="brand" size={24} /><b>SPØR<span>/</span>WILD</b>
+      <span className="brand-emblem"><Icon name="brand" size={24} /></span>
+      <span>SPØR <i /> <em>WILD</em></span>
     </Link>
-    <nav aria-label="Main navigation">
-      <Link href="/">Explore</Link>
-      <Link href="/species">Catalogue</Link>
-      <Link href="/collection"><Icon name="collection" size={16} /> Field log</Link>
-    </nav>
+    <GameNav />
   </div></header>;
 }
 
 export function Footer() {
-  return <footer className="wrap footer mono"><span>SPØR WILD / THE LIVING ECOSYSTEM</span>
+  return <footer className="wrap footer"><span>SPØR WILD</span>
     <a href={COINGECKO_ATTRIBUTION_URL} target="_blank" rel="noreferrer">Data by CoinGecko <Icon name="external" size={13} /></a>
   </footer>;
 }
@@ -38,27 +36,33 @@ export function DiscoveryRow({ record, name }: { record: Discovery; name?: strin
     <span>
       {name && <Link className="trail-species" href={`/species/${record.mint}`}>{name}</Link>}
       <DiscoveryCredit record={record} />
-      {record.first && <small className="first-mark">First contact</small>}
+      {record.first && <small className="first-mark">First finder</small>}
     </span>
     <span>{HABITATS[record.habitat].name}</span><time dateTime={record.discoveredAt}>{when(record.discoveredAt)}</time>
   </li>;
 }
 
-export function SpeciesTile({ detail, first = false }: { detail: CatalogueSpecies; first?: boolean }) {
+export function SpeciesTile({ detail, first = false, collectedAt }: {
+  detail: CatalogueSpecies; first?: boolean; collectedAt?: string;
+}) {
   const { species, observation } = detail;
+  const hasReading = collectedAt && observation && Date.parse(observation.observedAt) > Date.parse(collectedAt);
   return <Link className="species-tile" href={`/species/${species.mint}`}>
-    <span className="tile-art"><Thumbnail encounter={describe(species.mint)} sizes="(max-width: 650px) 42vw, 250px" /></span>
+    <span className="tile-art"><Thumbnail encounter={describe(species.mint)} sizes="(max-width: 650px) 42vw, 250px" />
+      {hasReading && <span className="tile-reading"><i /> New reading</span>}
+    </span>
     <span className="tile-text">
-      <span className="mono">{first ? "First contact" : rarity(observation?.transactions24h ?? null)}</span>
-      <strong dir="auto">{species.name}</strong><span dir="auto">${species.symbol}</span>
+      <span className="mono">{first ? "First finder" : rarity(observation?.transactions24h ?? null)}</span>
+      <strong dir="auto">{species.name}</strong><span dir="auto">{species.symbol}</span>
     </span>
   </Link>;
 }
 
-export function Pagination({ path, page, more }: { path: string; page: number; more: boolean }) {
+export function Pagination({ path, page, more, search }: { path: string; page: number; more: boolean; search?: string }) {
   if (page <= 1 && !more) return null;
+  const target = (index: number) => `${path}?page=${index}${search ? "&q=" + encodeURIComponent(search) : ""}`;
   return <nav className="pagination" aria-label="Result pages">
-    {page > 1 && <Link href={`${path}?page=${page - 1}`}>Previous page</Link>}
-    {more && <Link href={`${path}?page=${page + 1}`}>Next page</Link>}
+    {page > 1 && <Link href={target(page - 1)}><Icon name="left" size={14} /> Previous page</Link>}
+    {more && <Link href={target(page + 1)}>Next page <Icon name="right" size={14} /></Link>}
   </nav>;
 }

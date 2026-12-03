@@ -20,9 +20,12 @@ const traits = {
 } satisfies Record<CreatureFamily, { shape: string; note: string }>;
 
 export function describe(mint: string) {
-  const model = createOrganismRenderModel(genomeForMint(mint), ORGANISM_RUNTIME_CANVAS.width);
+  const genome = genomeForMint(mint);
+  const model = createOrganismRenderModel(genome, ORGANISM_RUNTIME_CANVAS.width);
   const { family, pigment } = model.phenotype;
-  return { model, family, pigment, ...traits[family] };
+  const behavior = Number.parseInt(genome.slice(24, 26), 16);
+  const temperament = ["Curious", "Skittish", "Serene", "Restless"][behavior % 4];
+  return { model, family, pigment, temperament, drift: .75 + behavior / 255, ...traits[family] };
 }
 
 export type Encounter = ReturnType<typeof describe>;
@@ -32,14 +35,30 @@ export function Portrait({ encounter, label, observation = null }: {
   label: string;
   observation?: HabitatObservation | null;
 }) {
-  return <LivingPortrait model={encounter.model} observation={observation} now={observation ? Date.parse(observation.observedAt) : 0}
-    label={label} imageSizes="(max-width: 720px) 74vw, (max-width: 1100px) 44vw, 490px" />;
+  return <div className="living-creature" data-temperament={encounter.temperament} style={{
+    "--drift": encounter.drift,
+    "--lineage-hue": `${encounter.pigment.hueShiftDeg * .85}deg`,
+  } as CSSProperties}>
+    <LivingPortrait model={encounter.model} observation={observation} now={observation ? Date.parse(observation.observedAt) : 0}
+      label={label} imageSizes="(max-width: 720px) 80vw, (max-width: 1100px) 44vw, 570px" />
+  </div>;
 }
 
 export function Thumbnail({ encounter, sizes = "96px" }: { encounter: Encounter; sizes?: string }) {
-  return <Image className="thumbnail" src={creatureLayers[encounter.family].body} sizes={sizes}
-    alt="" draggable={false} style={{
-      "--thumbnail-hue": `${encounter.pigment.hueShiftDeg * .7}deg`,
-      "--thumbnail-saturation": encounter.pigment.saturation,
-    } as CSSProperties} />;
+  const { body, membrane, motion, appendages, asymmetry } = encounter.model.phenotype;
+  const layers = creatureLayers[encounter.family];
+  const style = {
+    "--thumbnail-hue": `${encounter.pigment.hueShiftDeg * 1.55}deg`,
+    "--thumbnail-saturation": encounter.pigment.saturation,
+    "--small-body-x": body.formScaleX * body.proportionScaleX,
+    "--small-body-y": body.formScaleY * body.proportionScaleY,
+    "--small-pose": `${motion.restPoseRotationDeg + asymmetry.sideRotationDeg}deg`,
+    "--small-fin-x": membrane.primaryScaleX * appendages.finScaleXMul,
+    "--small-fin-y": membrane.primaryScaleY * appendages.finScaleYMul,
+    "--small-fin-opacity": membrane.opacity * appendages.finOpacityMul,
+  } as CSSProperties;
+  return <span className="thumbnail" aria-hidden="true" style={style}>
+    <Image className="thumb-fins" src={layers.fins} sizes={sizes} alt="" draggable={false} />
+    <Image className="thumb-body" src={layers.body} sizes={sizes} alt="" draggable={false} />
+  </span>;
 }

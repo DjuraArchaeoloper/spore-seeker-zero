@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { isCanonicalSolanaAddress } from "@spore/shared/habitat";
 import { creatureLayers } from "../../../../web/app/symbiosis/creatureLayers";
-import { RARITY_RULE } from "../../../lib/ecosystem";
+import { HABITATS, RARITY_RULE } from "../../../lib/ecosystem";
 import { getStore } from "../../../lib/server/store";
 import { DiscoveryCredit, DiscoveryRow, Pagination, when } from "../../Shell";
 import { Evolution } from "../../Evolution";
@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const detail = getStore().species(mint);
   if (!detail) return {};
   const name = detail.species.name;
-  const description = `Meet ${name}, a living Solana species in SPØR WILD.`;
+  const description = `Meet ${name}, a living species in SPØR WILD.`;
   const origin = process.env.WILD_PUBLIC_ORIGIN;
   const art = creatureLayers[describe(mint).family].body.src;
   return { title: name, description, openGraph: {
@@ -40,26 +40,19 @@ export default async function SpeciesPage({ params, searchParams }: Props) {
   const history = store.history(mint, LIMIT + 1, (page - 1) * LIMIT);
   const first = store.first(mint);
   const { species } = detail;
-  return <main className="wrap registry">
-    <Link className="quiet-link back-link" href="/species"><Icon name="left" size={16} /> Species catalogue</Link>
+  return <main className="wrap registry creature-page">
+    <Link className="quiet-link back-link" href="/species"><Icon name="left" size={16} /> Back to the Field Guide</Link>
     <div className="page-head specimen-head">
-      <div><p className="kicker mono">SOLANA SPECIES</p>
-        <h1 dir="auto">{species.name}<span>.</span></h1>
-        <p className="token-symbol" dir="auto">${species.symbol}</p>
+      <div><p className="overline">Living field plate</p><h1 dir="auto">{species.name}</h1>
+        <p dir="auto">{species.symbol}{first ? ` · ${HABITATS[first.habitat].name}` : ""}</p>
       </div>
-      <Share label="Copy species link" path={`/species/${mint}`} />
+      <Share label="Share this species" path={`/species/${mint}`} />
     </div>
-    <Evolution detail={detail} initial={store.evolution(mint)} />
-    <section className="registry-panel" aria-labelledby="registry-data">
-      <div>
-        <p className="kicker mono">Provenance</p><h2 id="registry-data">Species record</h2>
-        <a className="mint-link" href={`https://solscan.io/token/${mint}`} target="_blank" rel="noreferrer">{mint} <Icon name="external" size={14} /></a>
-        <p className="note">{RARITY_RULE} It does not measure investment quality.</p>
-      </div>
-      <div className="first-card">
-        <p className="kicker mono">First contact</p>
-        {first ? <><h3><DiscoveryCredit record={first} /></h3><time dateTime={first.discoveredAt}>{when(first.discoveredAt)}</time></>
-          : <p>No explorer has verified a discovery yet.</p>}
+    <Evolution detail={detail} initial={store.evolution(mint)} habitat={first?.habitat ?? "reef"} />
+    <section className="discovery-banner" aria-labelledby="finder-title">
+      <span className="finder-medal"><Icon name="brand" size={42} /></span>
+      <div><p className="overline">First contact</p><h2 id="finder-title">{first ? <DiscoveryCredit record={first} /> : "Waiting to be found"}</h2>
+        {first && <p>{HABITATS[first.habitat].name} <span>·</span> <time dateTime={first.discoveredAt}>{when(first.discoveredAt)}</time></p>}
       </div>
     </section>
     <section className="history" aria-labelledby="history-title">
@@ -68,5 +61,10 @@ export default async function SpeciesPage({ params, searchParams }: Props) {
         : <p className="note">Verified encounters will appear here.</p>}
       <Pagination path={`/species/${mint}`} page={page} more={history.length > LIMIT} />
     </section>
+    <details className="species-provenance">
+      <summary>Species provenance and rarity</summary>
+      <p className="note">{RARITY_RULE} It does not measure investment quality.</p>
+      <a className="mint-link" href={`https://solscan.io/token/${mint}`} target="_blank" rel="noreferrer">{mint} <Icon name="external" size={14} /></a>
+    </details>
   </main>;
 }

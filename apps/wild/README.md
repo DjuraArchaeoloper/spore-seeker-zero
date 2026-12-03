@@ -2,6 +2,8 @@
 
 Explore four CoinGecko-powered Solana habitats, discover and collect living species, compare their observed expressions, and share species and expedition trails.
 
+Use the world chart to travel between habitats. Follow a trace or approach the creature in view, then attune and record the encounter in My Journal. The Field Guide tracks how many registered species you have collected and can search across the shared catalogue. Species with comparable observations have an Earlier and Now view and a replay. Sound is optional, and the encounter respects the browser’s reduced-motion setting.
+
 ## Run locally
 
 Use Node.js 24 and run these commands from the repository root on `feat/wild`.

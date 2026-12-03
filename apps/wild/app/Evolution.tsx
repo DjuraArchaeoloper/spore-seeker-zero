@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { habitatUsd, type HabitatObservation } from "@spore/shared/habitat";
-import { rarity, type CatalogueSpecies, type Evolution as Readings } from "../lib/ecosystem";
+import { rarity, type CatalogueSpecies, type Evolution as Readings, type Habitat } from "../lib/ecosystem";
 import { describe, Portrait } from "./Specimen";
 import { Icon } from "./Icons";
 import { when } from "./Shell";
+import { habitatArt } from "./world";
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 const percent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 2, signDisplay: "exceptZero" });
@@ -31,20 +32,26 @@ function expression(chosen: HabitatObservation | null, baseline: HabitatObservat
   const movement = chosen?.priceMovement24hPct;
   const chroma = movement == null ? 0 : Math.tanh(movement / 42);
   return {
-    "--expression-scale": 1 + energy * .16,
-    "--expression-hue": `${chroma * 58}deg`,
-    "--expression-light": .88 + energy * .12,
-    "--expression-chroma": 1 + Math.abs(chroma) * .30,
-  } as CSSProperties;
+    style: {
+      "--expression-scale": 1 + energy * .28,
+      "--expression-hue": `${chroma * 74}deg`,
+      "--expression-light": .88 + energy * .13,
+      "--expression-chroma": 1 + Math.abs(chroma) * .36,
+      "--expression-bloom": Math.max(.12, .48 + energy * .38),
+    } as CSSProperties,
+    energy,
+    chroma,
+  };
 }
 
-export function Evolution({ detail, initial }: { detail: CatalogueSpecies; initial: Readings }) {
+export function Evolution({ detail, initial, habitat }: { detail: CatalogueSpecies; initial: Readings; habitat: Habitat }) {
   const { species } = detail;
   const [readings, setReadings] = useState(initial);
   const [view, setView] = useState<"current" | "earlier">("current");
   const [refreshing, setRefreshing] = useState(false);
   const [checkedAt, setCheckedAt] = useState(0);
   const [attempt, setAttempt] = useState(0);
+  const replayTimer = useRef<number | undefined>(undefined);
   const encounter = useMemo(() => describe(species.mint), [species.mint]);
   const earlier = previous(readings);
   const latest = readings.current;
@@ -84,38 +91,65 @@ export function Evolution({ detail, initial }: { detail: CatalogueSpecies; initi
     return () => { controller.abort(); window.clearInterval(interval); };
   }, [species.mint, attempt]);
 
+  useEffect(() => () => window.clearTimeout(replayTimer.current), []);
+
+  function choose(era: "current" | "earlier") {
+    window.clearTimeout(replayTimer.current);
+    setView(era);
+  }
+
+  function replay() {
+    choose("earlier");
+    replayTimer.current = window.setTimeout(() => setView("current"), 1050);
+  }
+
   const movement = reading?.priceMovement24hPct;
-  return <section className="evolution" aria-labelledby="evolution-title">
-    <div className="field-art evolution-art" data-known="true">
-      <div className="field-art-head mono"><span><Icon name="wave" size={16}/> Living expression</span><span>{source}</span></div>
-      <div className="field-orbit"><i /><i /><i /></div>
-      <div className="field-portrait expression" data-family={encounter.family} style={expression(visual, earlier)}>
+  const appearance = expression(visual, earlier);
+  const form = !reading ? "Resting form" : view === "earlier" ? "An earlier form" : appearance.energy > .12
+    ? "Light in bloom" : appearance.energy < -.12 ? "Settling into shadow" : Math.abs(appearance.chroma) > .2 ? "Color in motion" : "Holding its form";
+  return <section className="evolution" aria-labelledby="evolution-title" data-era={view}>
+    <div className="evo-stage" style={appearance.style}>
+      <picture className="evo-landscape">
+        <source media="(max-width: 650px)" srcSet={habitatArt(habitat, "mobile")} />
+        <img src={habitatArt(habitat)} alt="" draggable={false} />
+      </picture>
+      <div className="evo-vignette" aria-hidden="true" />
+      <div className="evo-bloom" aria-hidden="true" />
+      <div className="evo-portrait" data-family={encounter.family}>
         <Portrait encounter={encounter} label={species.name + " organism"} observation={visual} />
       </div>
-      <div className="field-art-foot mono"><span>{encounter.shape}</span><span>Genome stable</span></div>
-    </div>
-    <div className="evolution-reading">
-      <p className="kicker mono">Environmental expression · {rarity(latest?.transactions24h ?? null)}</p><h2 id="evolution-title">Living readings</h2>
-      <p className="note">{encounter.note}</p>
-      <div className="read-switch" aria-label="Observation comparison">
-        <button aria-pressed={view === "current"} onClick={() => setView("current")}>Latest</button>
-        <button aria-pressed={view === "earlier"} disabled={!earlier} onClick={() => setView("earlier")}>Earlier</button>
-        <button className="refresh-reading" aria-label="Refresh readings" disabled={refreshing} onClick={() => setAttempt((value) => value + 1)}><Icon name="refresh" size={16} /></button>
+      <div className="evo-note">
+        <p className="overline">{view === "earlier" ? "Earlier observation" : isOld ? "Last seen" : "Latest observation"}</p>
+        <h2 id="evolution-title">{form}</h2>
+        {reading && <time dateTime={reading.observedAt}>{when(reading.observedAt)}</time>}
       </div>
-      {reading ? <>
-        <p className="reading-time mono">{source} · <time dateTime={reading.observedAt}>{when(reading.observedAt)}</time></p>
-        <dl className="read-metrics">
+    </div>
+    <div className="evo-reading">
+      <div><p className="overline">{encounter.shape} <span>·</span> {rarity(latest?.transactions24h ?? null)}</p>
+        <p>{encounter.note}</p>
+      </div>
+      <div className="era-switch" aria-label="Compare appearances">
+        <button aria-pressed={view === "earlier"} disabled={!earlier} onClick={() => choose("earlier")}>Earlier</button>
+        <button aria-pressed={view === "current"} onClick={() => choose("current")}>Now</button>
+      </div>
+      <div className="evo-tools">
+        {earlier && <button className="secondary" onClick={replay}><Icon name="wave" size={16} /> Replay the change</button>}
+        <button className="icon-button" aria-label="Refresh observation" disabled={refreshing} onClick={() => setAttempt((value) => value + 1)}><Icon name="refresh" size={17} /></button>
+      </div>
+    </div>
+    <div className="evo-source">
+      <details>
+        <summary>About this observation</summary>
+        <p>Its DNA stays the same. Swaps affect motion, volume changes its glow, and price movement changes its color.</p>
+        {reading ? <dl className="study-metrics">
           <div><dt>Pool volume · 24h</dt><dd>{habitatUsd(reading.volume24hUsd)}</dd></div>
           <div><dt>Pool swaps · 24h</dt><dd>{reading.transactions24h === null ? "—" : compact.format(reading.transactions24h)}</dd></div>
           <div><dt>Price movement · 24h</dt><dd>{movement == null ? "—" : percent.format(movement / 100)}</dd></div>
-        </dl>
-      </> : <p className="note">No verified reading yet. The organism keeps its resting expression.</p>}
-      {isOld && view === "current" && <p className="note">Showing the last observation while the current reading is unavailable.</p>}
-      {!earlier && <p className="note">An earlier comparison will appear when a complete historical window or a second survey is available.</p>}
-      <details className="criteria"><summary>What changes the organism?</summary>
-        <p>Swap activity affects motion. Price movement changes color. Volume relative to the earlier reading changes glow and extension. Missing readings do not indicate collapse.</p>
+        </dl> : <p>No verified observation yet.</p>}
+        <a className="quiet-link" href={`https://www.geckoterminal.com/solana/pools/${species.pool}`} target="_blank" rel="noreferrer">Source pool <Icon name="external" size={13} /></a>
       </details>
-      <a className="quiet-link" href={`https://www.geckoterminal.com/solana/pools/${species.pool}`} target="_blank" rel="noreferrer">Monitored pool <Icon name="external" size={13} /></a>
+      {!earlier && <p className="note">Check back when an earlier reading is available to compare.</p>}
+      {isOld && view === "current" && <p className="note">{source} while the current is quiet.</p>}
     </div>
   </section>;
 }

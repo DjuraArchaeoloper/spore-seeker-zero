@@ -2,48 +2,44 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { HABITATS, HABITAT_IDS, rarity, type Finding, type Habitat, type Signal, type Survey } from "../lib/ecosystem";
+import { HABITATS, HABITAT_IDS, rarity, type Finding, type Habitat, type Survey } from "../lib/ecosystem";
 import { expedition, invitationFromLocation } from "./client";
 import { Icon } from "./Icons";
-import { describe, Portrait, Thumbnail } from "./Specimen";
+import { describe, Portrait } from "./Specimen";
+import { habitatArt, places, sound } from "./world";
 
-const PAGE_SIZE = 5;
-function time(days: number) {
-  if (days < 1 / 24) return `${Math.max(1, Math.floor(days * 1440))} min`;
-  if (days < 1) return `${Math.floor(days * 24)} hr`;
-  const whole = Math.floor(days);
-  return `${whole} ${whole === 1 ? "day" : "days"}`;
-}
-const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+const TRAILS = 4;
+const SOUND_KEY = "spor.wild.sound";
 
-function signalDetail(habitat: Habitat, signal: Signal) {
-  switch (habitat) {
-    case "shoals": return `Opened ${time(signal.ageDays)} ago`;
-    case "reef": return `${time(signal.ageDays)} in the current`;
-    case "storm": return `${compact.format(Math.abs(signal.movement ?? 0))}% movement`;
-    case "deep": return signal.swaps === null ? "Swaps unavailable" : `${signal.swaps} ${signal.swaps === 1 ? "swap" : "swaps"} in 24h`;
-  }
-}
-
-export function Wild() {
-  const [habitat, setHabitat] = useState<Habitat>("shoals");
+export function Wild({ initialHabitat, inviter }: { initialHabitat: Habitat; inviter?: string }) {
+  const [habitat, setHabitat] = useState(initialHabitat);
   const [attempt, setAttempt] = useState(0);
   const [survey, setSurvey] = useState<Survey | null>(null);
   const [offline, setOffline] = useState(false);
   const [selected, setSelected] = useState(0);
+  const [approached, setApproached] = useState(false);
   const [findings, setFindings] = useState<Record<string, Finding>>({});
   const [working, setWorking] = useState<"scan" | "collect" | null>(null);
+  const [celebration, setCelebration] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [invited, setInvited] = useState(false);
-  const inviteRef = useRef<string | undefined>(undefined);
+  const [audible, setAudible] = useState(false);
+  const invite = useRef<string | undefined>(undefined);
+  const mainAction = useRef<HTMLButtonElement>(null);
+
+  const signals = survey?.signals ?? [];
+  const signal = signals[selected];
   const theme = HABITATS[habitat];
-  const signal = survey?.signals[selected];
-  const finding = signal && findings[signal.mint];
-  const encounter = useMemo(() => signal ? describe(signal.mint) : null, [signal]);
+  const place = places[habitat];
+  const mint = signal?.mint;
+  const encounter = useMemo(() => mint ? describe(mint) : null, [mint]);
+  const finding = mint ? findings[mint] : undefined;
+  const firstContact = finding?.discovery.first === true;
+  const phase = working === "scan" ? "attuning" : finding?.collected ? "recorded"
+    : finding ? "reveal" : approached ? "approach" : "roam";
 
   useEffect(() => {
-    inviteRef.current = invitationFromLocation();
-    setInvited(Boolean(inviteRef.current));
+    invite.current = invitationFromLocation();
+    try { setAudible(localStorage.getItem(SOUND_KEY) === "on"); } catch { /* sound remains optional */ }
   }, []);
 
   useEffect(() => {
@@ -51,9 +47,9 @@ export function Wild() {
     async function read() {
       try {
         const response = await fetch(`/api/field?habitat=${habitat}`, { signal: controller.signal });
+        if (!response.ok) throw new Error("Survey unavailable");
         const result = await response.json() as Survey;
-        if (!response.ok || result.habitat !== habitat) throw new Error("Survey unavailable");
-        if (!controller.signal.aborted) setSurvey(result);
+        if (!controller.signal.aborted && result.habitat === habitat) setSurvey(result);
       } catch {
         if (!controller.signal.aborted) setOffline(true);
       }
@@ -62,138 +58,188 @@ export function Wild() {
     return () => controller.abort();
   }, [habitat, attempt]);
 
-  function switchHabitat(next: Habitat) {
-    if (next === habitat) return;
+  function select(index: number) {
+    setSelected(index);
+    setApproached(false);
+    setCelebration(null);
+    setError("");
+  }
+
+  function reset() {
+    select(0);
     setSurvey(null);
     setOffline(false);
-    setSelected(0);
-    setError("");
-    setHabitat(next);
+  }
+
+  function visit(next: Habitat) {
+    if (working) return;
+    if (next !== habitat) {
+      reset();
+      setHabitat(next);
+      const url = new URL(window.location.href);
+      url.searchParams.set("habitat", next);
+      window.history.replaceState(null, "", url);
+    }
+    if (window.scrollY > 100) window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   function retry() {
-    setSurvey(null);
-    setOffline(false);
-    setSelected(0);
-    setError("");
-    setAttempt((count) => count + 1);
+    reset();
+    setAttempt((current) => current + 1);
   }
 
-  function select(index: number) {
-    setSelected(index);
-    setError("");
+  function approach(index = selected) {
+    if (!signals[index] || working) return;
+    select(index);
+    setApproached(true);
+    if (audible) sound("approach");
+    // Keep keyboard users on the next action when a trail was the entry point.
+    mainAction.current?.focus({ preventScroll: true });
   }
 
   async function run(action: "scan" | "collect") {
-    if (working || !signal) return;
+    if (working || !mint) return;
     setWorking(action);
     setError("");
+    if (audible && action === "scan") sound("attune");
     try {
-      const pause = action === "scan" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? new Promise((resolve) => window.setTimeout(resolve, habitat === "deep" ? 950 : 650))
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const delay = action === "scan" && !reducedMotion
+        ? new Promise((resolve) => window.setTimeout(resolve, habitat === "deep" ? 1120 : 860))
         : Promise.resolve();
       const [result] = await Promise.all([
         expedition<Finding>(action === "scan"
-          ? { action: "discover", mint: signal.mint, habitat, invite: inviteRef.current }
-          : { action: "collect", mint: signal.mint }),
-        pause,
+          ? { action: "discover", mint, habitat, invite: invite.current }
+          : { action: "collect", mint }),
+        delay,
       ]);
-      setFindings((entries) => ({ ...entries, [signal.mint]: result }));
+      setFindings((entries) => ({ ...entries, [mint]: result }));
+      if (action === "scan") {
+        const first = result.discovery.first && result.newDiscovery;
+        if (first) setCelebration(mint);
+        if (audible) sound(first ? "first" : "found");
+      } else if (audible) sound("collected");
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "The signal could not be recorded.");
+      setError(failure instanceof Error ? failure.message : "You lost the trail. Try again.");
     } finally {
       setWorking(null);
     }
   }
 
-  const signals = survey?.signals ?? [];
-  const group = Math.floor(selected / PAGE_SIZE);
-  const start = group * PAGE_SIZE;
+  function toggleSound() {
+    const next = !audible;
+    setAudible(next);
+    try { localStorage.setItem(SOUND_KEY, next ? "on" : "off"); } catch { /* preference is session-only */ }
+    if (next) sound("approach");
+  }
+
+  const group = Math.floor(selected / TRAILS);
+  const start = group * TRAILS;
   const next = signals.findIndex((candidate, index) => index > selected && !findings[candidate.mint]?.collected);
   const remaining = next >= 0 ? next : signals.findIndex((candidate) => !findings[candidate.mint]?.collected);
-  const scanning = working === "scan";
+  const empty = offline || (Boolean(survey) && signals.length === 0);
+  const kicker = finding ? firstContact ? "First discovery" : "Species found"
+    : phase === "attuning" || approached ? "Close encounter" : "The Wilds";
+  const folio = finding ? `/species/${finding.detail.species.mint}` : "";
 
-  return <main className="wrap atlas" style={{ "--habitat": theme.color } as CSSProperties} data-habitat={habitat}>
-    <div className="atlas-heading">
-      <div><p className="kicker mono">THE LIVING ECOSYSTEM</p><h1>Field atlas<span>.</span></h1></div>
-      <p>{invited ? "A spore brought you here. Your first find can start a new branch of its trail." : "Pick a habitat. Follow a signal. Meet what lives there."}</p>
-    </div>
-
-    <nav className="habitat-nav" aria-label="Habitats">
-      {HABITAT_IDS.map((id) => <button key={id} aria-pressed={id === habitat} disabled={Boolean(working)} onClick={() => switchHabitat(id)}
-        style={{ "--tile-color": HABITATS[id].color } as CSSProperties}>
-        <Icon name={HABITATS[id].glyph} size={21} /><span><strong>{HABITATS[id].name}</strong><small>{HABITATS[id].summary}</small></span>
-      </button>)}
-    </nav>
-
-    <section className="expedition" aria-label={theme.name}>
-      <div className="field-art" data-mode={theme.mode} data-scan={scanning || undefined} data-known={Boolean(finding)}>
-        <div className="field-art-head mono">
-          <span><Icon name={theme.glyph} size={15} /> {theme.name}</span>
-          <span className="feed"><i />{offline ? "Survey unavailable" : survey?.status === "cached" ? "Saved survey" : survey ? "Live survey" : "Listening"}</span>
-        </div>
-        <div className="field-orbit"><i /><i /><i /></div>
-        {encounter ? <div className="field-portrait" data-family={encounter.family} key={signal?.mint}>
-          <Portrait encounter={encounter} label={finding?.detail.species.name ?? "Unidentified alien organism"}
-            observation={finding?.detail.observation ?? null} />
-        </div> : <div className="field-quiet"><Icon name={theme.glyph} size={34} /></div>}
-        {scanning && <span className="scanner" aria-hidden="true" />}
-        <div className="field-art-foot mono">
-          <span>{finding ? encounter?.shape : signal ? "Unidentified organism" : "No specimen in view"}</span>
-          {survey?.observedAt && <time dateTime={survey.observedAt}>{new Date(survey.observedAt).toISOString().slice(11, 16)} UTC</time>}
-        </div>
-      </div>
-      <div className="field-reading">
-        <div className="field-reading-main" aria-live="polite">
+  return <main className="world" style={{ "--place-accent": place.light, "--pan": `${(selected % TRAILS - 1) * 1.6}%` } as CSSProperties} data-place={habitat} data-phase={phase}>
+    <section className="world-hero" aria-label={theme.name}>
+      <picture className="terrain" key={habitat}>
+        <source media="(max-width: 650px)" srcSet={habitatArt(habitat, "mobile")} />
+        <img src={habitatArt(habitat)} alt="" fetchPriority="high" draggable={false} />
+      </picture>
+      <div className="terrain-shade" aria-hidden="true" />
+      <div className="wind" aria-hidden="true" />
+      <div className="world-inner wrap">
+        <div className="world-copy" aria-live="polite">
+          <p className="overline world-kicker"><i />{kicker}</p>
+          {finding ? <h1 dir="auto" className="found-name">{finding.detail.species.name}</h1>
+            : <h1>{place.title[0]} <em>{place.title[1]}</em></h1>}
           {finding ? <>
-            <p className="kicker mono">{finding.discovery.first ? "First discovery in WILD" : "Verified discovery"}</p>
-            <h2 dir="auto">{finding.detail.species.name}</h2>
-            <p className="token-symbol" dir="auto">${finding.detail.species.symbol} · {rarity(finding.detail.observation?.transactions24h ?? null)}</p>
-            <p className="note">{encounter?.note}</p>
-          </> : <>
-            <p className="kicker mono">{signal ? signalDetail(habitat, signal) : "Habitat survey"}</p>
-            <h2>{offline ? "The current went quiet." : theme.name}</h2>
-            <p className="note">{offline ? "CoinGecko is unavailable here. Your verified field log is still accessible." : theme.instruction}</p>
-          </>}
+            <p className="fauna-label"><span>{encounter?.shape}</span><span>{rarity(finding.detail.observation?.transactions24h ?? null)}</span></p>
+            <p className="world-story">{encounter?.note}</p>
+          </> : <p className="world-story">{empty ? "This habitat is quiet for now. Try listening again or visit another shore."
+            : approached ? place.encounter : place.story}</p>}
+          {inviter && !finding && !approached && <Link className="companion" href={`/explorers/${inviter}`}>
+            <Icon name="brand" size={15} /> Following @{inviter}’s spore
+          </Link>}
         </div>
-        {finding ? <div className="actions">
-          <button className="primary" disabled={Boolean(working)} onClick={() => {
-            if (!finding.collected) void run("collect");
-            else if (remaining >= 0) select(remaining);
-            else retry();
+        <div className="encounter-viewport" data-tone={place.tone}>
+          <div className="specimen-aura" aria-hidden="true"><i /><i /><i /></div>
+          {encounter && <div className="wild-creature" key={mint} data-family={encounter.family}>
+            <Portrait encounter={encounter} label={finding?.detail.species.name ?? "Unidentified creature"}
+              observation={finding?.detail.observation ?? null} />
+          </div>}
+          <div className="encounter-motes" aria-hidden="true">
+            {Array.from({ length: 13 }, (_, index) => <i key={index} style={{ "--i": index } as CSSProperties} />)}
+          </div>
+          {phase === "roam" && signal && <div className="drifting-traces" role="group" aria-label="Traces in the habitat">
+            {signals.slice(start, start + TRAILS).map((candidate, index) => <button key={candidate.mint}
+              aria-label={`Follow the ${["near", "left", "far", "right"][index]} trace`}
+              data-active={start + index === selected}
+              onClick={() => approach(start + index)}
+              style={{ "--trace": index } as CSSProperties}><Icon name="brand" size={19} /></button>)}
+          </div>}
+          {working === "scan" && <div className="attunement" data-kind={theme.mode} aria-hidden="true"><i /><i /><i /></div>}
+          {celebration === mint && mint && <div className="first-burst" aria-hidden="true">
+            <i />{Array.from({ length: 18 }, (_, index) => <b key={index} style={{ "--ray": index } as CSSProperties} />)}
+          </div>}
+          {firstContact ? <span className="first-seal"><Icon name="brand" size={18} /> First finder</span>
+            : signal && <span className="creature-caption">{finding ? encounter?.temperament : "Wild trace"}</span>}
+        </div>
+        <div className="world-actions">
+          <button ref={mainAction} className="primary call-to-wild" aria-disabled={(!signal && !empty) || Boolean(working)} onClick={() => {
+            if (working || (!signal && !empty)) return;
+            if (empty) retry();
+            else if (finding?.collected) {
+              if (remaining >= 0) select(remaining);
+              else retry();
+            } else if (finding) void run("collect");
+            else if (approached) void run("scan");
+            else approach();
           }}>
-            <Icon name={finding.collected ? "radar" : "plus"} size={19} />
-            {working === "collect" ? "Recording…" : !finding.collected ? "Collect species" : remaining >= 0 ? "Find another" : "Refresh survey"}
+            <Icon name={finding?.collected ? "right" : finding ? "plus" : empty ? "refresh" : theme.glyph} size={20} />
+            {empty ? "Listen again" : working === "scan" ? place.motion : working === "collect" ? "Recording…"
+              : finding?.collected ? (remaining >= 0 ? "Follow the next trail" : "Refresh the trails")
+              : finding ? "Record in journal" : approached ? place.attune : signal ? "Approach creature" : "Listening…"}
           </button>
-          <Link className="quiet-link" href={`/species/${finding.detail.species.mint}`}>Species page <Icon name="external" size={15} /></Link>
-        </div> : <div className="actions">
-          {offline || (survey && signals.length === 0) ? <button className="primary" onClick={retry}><Icon name="refresh" size={18} /> Retry survey</button>
-            : <button className="primary" disabled={!signal || Boolean(working)} onClick={() => void run("scan")}>
-              <Icon name={theme.glyph} size={19} /> {scanning ? `${theme.scan}…` : signal ? theme.action : "Listening…"}
-            </button>}
-        </div>}
-        {finding?.collected && <p className="collected-msg" role="status"><Icon name="check" size={15} /> Saved to your field log</p>}
-        {error && <p className="error" role="alert">{error}</p>}
-        {survey && signals.length === 0 && <p className="note">No eligible signals in the last survey.</p>}
-        <div className="signal-list">
-          <div className="signal-head">
-            <h3>Nearby signals</h3>
-            <button aria-label="Refresh habitat survey" disabled={Boolean(working) || (!survey && !offline)} onClick={retry}><Icon name="refresh" size={15} /></button>
-            <button aria-label="Previous signals" disabled={group === 0 || Boolean(working)} onClick={() => select(start - PAGE_SIZE)}><Icon name="left" size={16} /></button>
-            <button aria-label="More signals" disabled={start + PAGE_SIZE >= signals.length || Boolean(working)} onClick={() => select(start + PAGE_SIZE)}><Icon name="right" size={16} /></button>
-          </div>
-          <div className="signal-options">
-            {signals.slice(start, start + PAGE_SIZE).map((candidate, index) => <button key={candidate.mint}
-              aria-pressed={start + index === selected} disabled={Boolean(working)} onClick={() => select(start + index)}>
-              <span className="signal-thumb"><Thumbnail encounter={describe(candidate.mint)} sizes="64px" /></span>
-              <span><strong dir="auto">{findings[candidate.mint]?.detail.species.name ?? `Signal ${String(start + index + 1).padStart(2, "0")}`}</strong>
-                <small>{signalDetail(habitat, candidate)}</small></span>
-              {findings[candidate.mint]?.collected && <Icon name="check" size={13} />}
-            </button>)}
-          </div>
+          {finding && <Link className="underlink" href={folio}>Open field plate <Icon name="right" size={13} /></Link>}
+          {finding?.collected && <p className="recorded" role="status"><Icon name="check" size={16} /> In your journal</p>}
+          {error && <p className="world-error" role="alert">{error} <button type="button" onClick={retry}>Check the trails</button></p>}
         </div>
-        <details className="criteria"><summary>How this habitat is surveyed</summary><p>{theme.criteria}</p></details>
+        <div className="trail-controls">
+          <span className="overline">Nearby trails</span>
+          <button className="trail-arrow" aria-label="Previous trails" disabled={group === 0 || Boolean(working)} onClick={() => select(start - TRAILS)}><Icon name="left" size={15} /></button>
+          <div className="trail-dots">
+            {signals.slice(start, start + TRAILS).map((item, index) => <button key={item.mint}
+              aria-pressed={start + index === selected} disabled={Boolean(working)}
+              aria-label={findings[item.mint]?.detail.species.name ?? `Approach trail ${start + index + 1}`}
+              onClick={() => approach(start + index)}
+            ><Icon name={findings[item.mint]?.collected ? "check" : "brand"} size={17} /></button>)}
+          </div>
+          <button className="trail-arrow" aria-label="More trails" disabled={start + TRAILS >= signals.length || Boolean(working)} onClick={() => select(start + TRAILS)}><Icon name="right" size={15} /></button>
+        </div>
       </div>
+      <div className="world-hud wrap">
+        <a href="#chart" className="chart-jump"><Icon name="collection" size={17} /> World chart</a>
+        <span className="survey-state"><i />{survey?.status === "cached" ? "Last known trails" : offline ? "Trails unavailable" : survey ? "Live ecosystem" : "Listening"}</span>
+        <button className="sound-toggle" onClick={toggleSound} aria-pressed={audible}><Icon name="wave" size={17} /> Sound {audible ? "on" : "off"}</button>
+      </div>
+    </section>
+
+    <section className="world-chart wrap" id="chart" aria-labelledby="chart-title">
+      <div className="chart-heading"><div><p className="overline">Across the wilds</p><h2 id="chart-title">World chart</h2></div>
+        <details className="survey-details"><summary>About this habitat</summary><p>{theme.criteria}</p></details>
+      </div>
+      <nav className="chart-grid" aria-label="Habitats">
+        {HABITAT_IDS.map((id) => <button key={id} aria-pressed={id === habitat} disabled={Boolean(working)} onClick={() => visit(id)}
+          style={{ "--chart-ink": places[id].light } as CSSProperties}>
+          <img src={habitatArt(id, "chart")} alt="" loading="lazy" draggable={false} />
+          <span className="chart-caption"><span><span className="chart-note">{places[id].trail}</span><strong>{HABITATS[id].name}</strong></span>
+            <Icon name={id === habitat ? "crosshair" : "right"} size={18} />
+          </span>
+        </button>)}
+      </nav>
     </section>
   </main>;
 }
