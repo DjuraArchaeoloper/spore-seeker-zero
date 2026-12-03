@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { habitatUsd, type HabitatObservation } from "@spore/shared/habitat";
 import { rarity, type CatalogueSpecies, type Evolution as Readings, type Habitat } from "../lib/ecosystem";
-import { describe, Portrait } from "./Specimen";
+import { Portrait } from "./Specimen";
+import { describe } from "./dive/anatomy";
 import { Icon } from "./Icons";
 import { when } from "./Shell";
 import { habitatArt } from "./world";
@@ -125,7 +126,7 @@ export function Evolution({ detail, initial, habitat }: { detail: CatalogueSpeci
       </div>
     </div>
     <div className="evo-reading">
-      <div><p className="overline">{encounter.shape} <span>·</span> {rarity(latest?.transactions24h ?? null)}</p>
+      <div><p className="overline">{encounter.shape} <span>·</span> {rarity(latest?.transactions24h ?? null)}{encounter.iridescent ? " · Iridescent morph" : ""}</p>
         <p>{encounter.note}</p>
       </div>
       <div className="era-switch" aria-label="Compare appearances">

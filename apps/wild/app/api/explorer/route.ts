@@ -60,7 +60,7 @@ export async function GET(request: NextRequest) {
   const collection = actor ? store.collection(actor.id, LIMIT + 1, (page - 1) * LIMIT) : [];
   return json({
     explorer: actor ? { handle: actor.handle, invite: actor.handle ? actor.invite : null } : null,
-    collection: collection.slice(0, LIMIT), more: collection.length > LIMIT,
+    collection: collection.slice(0, LIMIT), more: collection.length > LIMIT, progress: store.progress(actor?.id, Date.now()),
   });
 }
 
@@ -76,11 +76,12 @@ export async function POST(request: NextRequest) {
   const invite = typeof body.invite === "string" ? body.invite : undefined;
   const actor = store.actor(session, now);
   try {
-    if (body.action === "discover" && isHabitat(body.habitat) && isCanonicalSolanaAddress(body.mint)) {
+    if ((body.action === "discover" || body.action === "capture") && isHabitat(body.habitat) && isCanonicalSolanaAddress(body.mint)) {
       if (!store.allow(actor ? `discover:${actor.id}` : "discover:anonymous", actor ? 40 : 100, MINUTE, now)) {
         return message("The field is busy. Try again in a minute.", 429);
       }
-      const result = store.discover(session, body.habitat, body.mint, invite, now);
+      const result = body.action === "capture" ? store.capture(session, body.habitat, body.mint, invite, now)
+        : store.discover(session, body.habitat, body.mint, invite, now);
       const response = json(result.finding);
       return result.token ? cookie(response, result.token, origin) : response;
     }

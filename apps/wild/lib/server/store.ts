@@ -6,6 +6,7 @@ import type { HabitatObservation } from "@spore/shared/habitat";
 import type {
   CatalogueSpecies, CollectionItem, Discovery, Evolution, Finding, Habitat, Historical, Reading, Signal, Survey,
 } from "../ecosystem.ts";
+import { expeditionDay, expeditionHabitat, type Catch, type DailyExpedition, type Progress } from "../play.ts";
 import { surveySignal } from "../field.ts";
 import type { Species } from "../species.ts";
 
@@ -21,6 +22,7 @@ type DiscoveryRow = { mint: string; handle: string | null; habitat: Habitat; dis
 type CollectionRow = RegistryRow & { collected_at: number; first: number };
 type TrailRow = DiscoveryRow & { name: string };
 type SurveyRow = { observed_at: number; signals: string };
+type DailyRow = { day: string; habitat: Habitat; surveyed_at: string; signals: string };
 const iso = (date: number) => new Date(date).toISOString();
 const random = () => randomBytes(24).toString("base64url");
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -95,6 +97,20 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS collections (
       explorer_id TEXT NOT NULL, mint TEXT NOT NULL, collected_at INTEGER NOT NULL,
       PRIMARY KEY (explorer_id, mint), FOREIGN KEY (mint, explorer_id) REFERENCES discoveries(mint, explorer_id)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS daily_expeditions (
+      day TEXT PRIMARY KEY, habitat TEXT NOT NULL, surveyed_at TEXT NOT NULL, signals TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS daily_captures (
+      day TEXT NOT NULL REFERENCES daily_expeditions(day), explorer_id TEXT NOT NULL,
+      mint TEXT NOT NULL, PRIMARY KEY (day, explorer_id, mint),
+      FOREIGN KEY (explorer_id, mint) REFERENCES collections(explorer_id, mint)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS daily_captures_explorer ON daily_captures(explorer_id, day);
+    CREATE TABLE IF NOT EXISTS habitat_captures (
+      explorer_id TEXT NOT NULL, mint TEXT NOT NULL, habitat TEXT NOT NULL,
+      PRIMARY KEY (explorer_id, mint, habitat),
+      FOREIGN KEY (explorer_id, mint) REFERENCES collections(explorer_id, mint)
     ) STRICT;
     CREATE TABLE IF NOT EXISTS allowances (
       bucket TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL
@@ -208,9 +224,85 @@ export function openStore(path: string) {
     return rows.map((row) => ({ detail: specimen(row), collectedAt: iso(row.collected_at), first: Boolean(row.first) }));
   }
 
+  function daily(now: number): DailyExpedition | null {
+    const row = db.prepare("SELECT * FROM daily_expeditions WHERE day = ?").get(expeditionDay(now)) as DailyRow | undefined;
+    return row ? { day: row.day, habitat: row.habitat, surveyedAt: row.surveyed_at, signals: JSON.parse(row.signals) as Signal[] } : null;
+  }
+
+  function progress(id: string | undefined, now: number): Progress {
+    const today = daily(now);
+    const habitats: Progress["habitats"] = { shoals: 0, reef: 0, storm: 0, deep: 0 };
+    const summary: Progress = {
+      total: 0, firsts: 0, expeditions: 0, habitats,
+      daily: { day: expeditionDay(now), habitat: expeditionHabitat(now), goal: today?.signals.length ?? 0, seen: [] },
+    };
+    if (!id) return summary;
+    summary.total = Number(db.prepare("SELECT count(*) AS n FROM collections WHERE explorer_id = ?").get(id)?.n ?? 0);
+    summary.firsts = Number(db.prepare("SELECT count(*) AS n FROM first_discoveries WHERE explorer_id = ?").get(id)?.n ?? 0);
+    const counts = db.prepare(`
+      SELECT habitat, count(*) as n FROM (
+        SELECT d.mint, d.habitat FROM discoveries d JOIN collections c
+          ON d.explorer_id = c.explorer_id AND d.mint = c.mint WHERE c.explorer_id = ?
+        UNION SELECT mint, habitat FROM habitat_captures WHERE explorer_id = ?
+      ) GROUP BY habitat
+    `).all(id, id) as { habitat: Habitat; n: number }[];
+    for (const { habitat, n } of counts) habitats[habitat] = n;
+    summary.expeditions = Number(db.prepare(`
+      SELECT count(*) AS n FROM (
+        SELECT e.day FROM daily_captures c JOIN daily_expeditions e ON c.day = e.day
+        WHERE c.explorer_id = ? GROUP BY e.day HAVING count(*) = json_array_length(e.signals)
+      )
+    `).get(id)?.n ?? 0);
+    summary.daily.seen = (db.prepare("SELECT mint FROM daily_captures WHERE day = ? AND explorer_id = ?")
+      .all(summary.daily.day, id) as { mint: string }[]).map(({ mint }) => mint);
+    return summary;
+  }
+
+  function recordDiscovery(token: string | undefined, habitat: Habitat, mint: string, invite: string | undefined, now: number, capture: boolean) {
+    const expedition = capture ? daily(now) : null;
+    const dailyTarget = expedition?.habitat === habitat && expedition.signals.some((signal) => signal.mint === mint);
+    if (!dailyTarget && !survey(habitat, now).signals.some((signal) => signal.mint === mint)) throw new StoreError("unavailable");
+    const existing = actor(token, now);
+    const explorer = existing ?? guest(invite);
+    if (existing && !existing.handle && !db.prepare("SELECT 1 FROM discoveries WHERE explorer_id = ?").get(existing.id)) {
+      const inviter = invitation(invite);
+      if (inviter && inviter !== existing.id) db.prepare("UPDATE explorers SET invited_by = ? WHERE id = ? AND invited_by IS NULL").run(inviter, existing.id);
+    }
+    const recorded = db.prepare("INSERT OR IGNORE INTO discoveries VALUES (?, ?, ?, ?)").run(mint, explorer.id, habitat, now);
+    db.prepare("INSERT OR IGNORE INTO first_discoveries VALUES (?, ?)").run(mint, explorer.id);
+    let newCollection = false;
+    if (capture) {
+      newCollection = db.prepare("INSERT OR IGNORE INTO collections VALUES (?, ?, ?)").run(explorer.id, mint, now).changes === 1;
+      db.prepare("INSERT OR IGNORE INTO habitat_captures VALUES (?, ?, ?)").run(explorer.id, mint, habitat);
+      if (dailyTarget && expedition) db.prepare("INSERT OR IGNORE INTO daily_captures VALUES (?, ?, ?)").run(expedition.day, explorer.id, mint);
+    }
+    return {
+      finding: { ...finding(explorer.id, mint), newDiscovery: recorded.changes === 1 },
+      token: existing ? undefined : session(explorer.id, now), id: explorer.id, newCollection,
+    };
+  }
+
   return {
     close: () => db.close(),
     survey,
+    daily,
+    progress,
+    ensureDaily(candidate: Survey, now: number) {
+      const existing = daily(now);
+      if (existing) return existing;
+      if (candidate.habitat !== expeditionHabitat(now) || candidate.status !== "live" || !candidate.observedAt || !candidate.signals.length) return null;
+      const day = expeditionDay(now);
+      const signals = candidate.signals.map((item) => ({ item, rank: digest(day + ":" + item.mint) }))
+        .sort((a, b) => a.rank.localeCompare(b.rank)).slice(0, 3).map(({ item }) => item);
+      db.prepare("INSERT OR IGNORE INTO daily_expeditions VALUES (?, ?, ?, ?)")
+        .run(day, candidate.habitat, candidate.observedAt, JSON.stringify(signals));
+      return daily(now);
+    },
+    collectedMints(id: string | undefined, mints: string[]) {
+      if (!id) return [];
+      const lookup = db.prepare("SELECT 1 FROM collections WHERE explorer_id = ? AND mint = ?");
+      return mints.filter((mint) => lookup.get(id, mint));
+    },
     actor,
     species,
     first,
@@ -271,17 +363,15 @@ export function openStore(path: string) {
     },
     discover(token: string | undefined, habitat: Habitat, mint: string, invite: string | undefined, now: number) {
       return transaction(() => {
-        if (!survey(habitat, now).signals.some((signal) => signal.mint === mint)) throw new StoreError("unavailable");
-        const existing = actor(token, now);
-        const explorer = existing ?? guest(invite);
-        // An invited visitor can open the link in a guest session that has not yet made a discovery.
-        if (existing && !existing.handle && !db.prepare("SELECT 1 FROM discoveries WHERE explorer_id = ?").get(existing.id)) {
-          const inviter = invitation(invite);
-          if (inviter && inviter !== existing.id) db.prepare("UPDATE explorers SET invited_by = ? WHERE id = ? AND invited_by IS NULL").run(inviter, existing.id);
-        }
-        const recorded = db.prepare("INSERT OR IGNORE INTO discoveries VALUES (?, ?, ?, ?)").run(mint, explorer.id, habitat, now);
-        db.prepare("INSERT OR IGNORE INTO first_discoveries VALUES (?, ?)").run(mint, explorer.id);
-        return { finding: { ...finding(explorer.id, mint), newDiscovery: recorded.changes === 1 }, token: existing ? undefined : session(explorer.id, now) };
+        const result = recordDiscovery(token, habitat, mint, invite, now, false);
+        return { finding: result.finding, token: result.token };
+      });
+    },
+    capture(token: string | undefined, habitat: Habitat, mint: string, invite: string | undefined, now: number) {
+      return transaction(() => {
+        const result = recordDiscovery(token, habitat, mint, invite, now, true);
+        const caught: Catch = { ...result.finding, newCollection: result.newCollection, progress: progress(result.id, now) };
+        return { finding: caught, token: result.token };
       });
     },
     collect(token: string | undefined, mint: string, now: number) {

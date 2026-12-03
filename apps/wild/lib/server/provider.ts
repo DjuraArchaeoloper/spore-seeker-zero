@@ -4,7 +4,7 @@ import { parseHabitat, parseHistorical, parsePoolObservations } from "../field.t
 import { getStore } from "./store.ts";
 
 const endpoints = {
-  shoals: "/networks/solana/new_pools?include=base_token",
+  shoals: "/pools/megafilter?networks=solana&include=base_token&pool_created_hour_max=168&reserve_in_usd_min=500&sort=pool_created_at_desc",
   reef: "/pools/megafilter?networks=solana&include=base_token&pool_created_hour_min=2160&reserve_in_usd_min=10000&h24_volume_usd_min=20000&sort=h24_volume_usd_desc",
   storm: "/networks/solana/trending_pools?include=base_token&duration=24h",
   deep: "/pools/megafilter?networks=solana&include=base_token&reserve_in_usd_min=2500&reserve_in_usd_max=80000&h24_volume_usd_min=100&pool_created_hour_min=168&sort=h24_volume_usd_asc",
@@ -43,7 +43,7 @@ async function providerJob(
 export async function getSurvey(habitat: Habitat): Promise<Survey> {
   const store = getStore();
   const current = store.survey(habitat, Date.now());
-  if (current.status === "live") return current;
+  if (current.status === "live" && (current.signals.length || Date.now() - Date.parse(current.observedAt ?? "") < 60_000)) return current;
   await providerJob(`survey:${habitat}`, 20_000, async (get) => {
     const data = await get(endpoints[habitat]);
     const now = Date.now();

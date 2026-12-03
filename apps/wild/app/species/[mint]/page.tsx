@@ -2,13 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { isCanonicalSolanaAddress } from "@spore/shared/habitat";
-import { creatureLayers } from "../../../../web/app/symbiosis/creatureLayers";
 import { HABITATS, RARITY_RULE } from "../../../lib/ecosystem";
 import { getStore } from "../../../lib/server/store";
 import { DiscoveryCredit, DiscoveryRow, Pagination, when } from "../../Shell";
 import { Evolution } from "../../Evolution";
 import { Share } from "../../Share";
-import { describe } from "../../Specimen";
 import { Icon } from "../../Icons";
 
 export const dynamic = "force-dynamic";
@@ -23,10 +21,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const name = detail.species.name;
   const description = `Meet ${name}, a living species in SPØR WILD.`;
   const origin = process.env.WILD_PUBLIC_ORIGIN;
-  const art = creatureLayers[describe(mint).family].body.src;
   return { title: name, description, openGraph: {
     title: `${name} · SPØR WILD`, description,
-    ...(origin ? { url: new URL(`/species/${mint}`, origin), images: [new URL(art, origin)] } : {}),
+    ...(origin ? { url: new URL(`/species/${mint}`, origin), images: [new URL("/habitats/reef.webp", origin)] } : {}),
   } };
 }
 

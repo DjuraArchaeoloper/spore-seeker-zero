@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { rarity, type CatalogueSpecies } from "../../lib/ecosystem";
-import { describe, Portrait, Thumbnail } from "../Specimen";
+import { Portrait, Thumbnail } from "../Specimen";
+import { describe } from "../dive/anatomy";
 import { Icon } from "../Icons";
 
 export function Guide({ items, marked }: { items: CatalogueSpecies[]; marked: string[] }) {
@@ -27,7 +28,7 @@ export function Guide({ items, marked }: { items: CatalogueSpecies[]; marked: st
       </div>
       <div className="plate-notes">
         <div aria-live="polite">
-          <p className="overline">{morphologies[index].shape} <span>·</span> {rarity(observation?.transactions24h ?? null)}</p>
+          <p className="overline">{morphologies[index].shape} <span>·</span> {rarity(observation?.transactions24h ?? null)}{morphologies[index].iridescent ? " · Iridescent morph" : ""}</p>
           <h2 dir="auto">{species.name}</h2>
           <p>{morphologies[index].note}</p>
         </div>
@@ -47,7 +48,7 @@ export function Guide({ items, marked }: { items: CatalogueSpecies[]; marked: st
             plate.current?.scrollIntoView({ block: "start", behavior: "instant" });
           }
         }}>
-        <Thumbnail encounter={morphologies[itemIndex]} sizes="(max-width: 650px) 25vw, 140px" />
+        <Thumbnail encounter={morphologies[itemIndex]} />
         <span dir="auto">{item.name}</span>
         {captured.has(item.mint) && <Icon name="check" size={12} />}
       </button>)}

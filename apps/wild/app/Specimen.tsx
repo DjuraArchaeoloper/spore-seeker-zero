@@ -1,64 +1,72 @@
-import Image from "next/image";
-import { createOrganismRenderModel, ORGANISM_RUNTIME_CANVAS, type CreatureFamily } from "@spore/shared";
+"use client";
+
+import { useEffect, useRef } from "react";
 import type { HabitatObservation } from "@spore/shared/habitat";
-import { LivingPortrait } from "../../web/app/symbiosis/LivingPortrait";
-import { creatureLayers } from "../../web/app/symbiosis/creatureLayers";
-import { genomeForMint } from "../lib/species";
-import type { CSSProperties } from "react";
+import type { Anatomy, Encounter } from "./dive/anatomy";
+import { sprite, swimmer } from "./dive/render";
 
-const traits = {
-  "astral-chrysalis": { shape: "Folded shell", note: "A luminous seam opens and closes along the shell." },
-  "celestial-queen": { shape: "Veiled swimmer", note: "Its translucent mantle opens like a sail against the current." },
-  "crystal-bloom": { shape: "Faceted shell", note: "Light fractures through the ridges of its shell as it turns." },
-  "nebula-spine": { shape: "Spined drifter", note: "A ripple passes from the crown to the tip of its articulated spine." },
-  "nova-urchin": { shape: "Radial colony", note: "Dozens of lit chambers pulse inside a single lattice." },
-  "pearl-medusa": { shape: "Bell-shaped", note: "A soft bell contracts around a core of branching light." },
-  "prism-spine": { shape: "Coiled swimmer", note: "Alternating bands flare as it uncoils into the current." },
-  "ribbon-leviathan": { shape: "Ribbon swimmer", note: "It turns its entire body into a fin to glide through the dark." },
-  "silk-ray": { shape: "Filament drifter", note: "A narrow membrane flickers as the trailing filament changes direction." },
-  "void-drifter": { shape: "Tapered drifter", note: "Light travels through the layers of its tapered mantle." },
-} satisfies Record<CreatureFamily, { shape: string; note: string }>;
+function AnimalPlate({ profile, animate, label, observation, className }: {
+  profile: Anatomy;
+  animate: boolean;
+  label?: string;
+  observation: HabitatObservation | null;
+  className: string;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const activity = observation?.transactions24h ?? null;
+  const movement = observation?.priceMovement24hPct ?? null;
+  const volume = observation?.volume24hUsd ?? null;
+  useEffect(() => {
+    const element = ref.current;
+    const ctx = element?.getContext("2d");
+    if (!element || !ctx) return;
+    const image = sprite(profile);
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let frame = 0;
+    let onscreen = true;
+    let previous = -Infinity;
+    function draw(now: number) {
+      if (now - previous >= 33 || motion.matches || !animate) {
+        const center = element!.width / 2;
+        ctx!.clearRect(0, 0, center * 2, center * 2);
+        const effort = activity == null ? .95 : .64 + Math.min(1.5, Math.log1p(activity) / 8);
+        const flare = volume == null ? 0 : Math.min(.1, Math.log1p(volume) * .006);
+        const turn = movement == null ? 0 : Math.tanh(movement / 50) * .17;
+        ctx!.save();
+        ctx!.translate(center, center);
+        ctx!.rotate(turn);
+        swimmer(ctx!, profile, image, [0, 0], center * ((animate ? .87 : .95) + flare), 1,
+          animate && !motion.matches ? now * .001 : 0, 1, effort);
+        ctx!.restore();
+        previous = now;
+      }
+      frame = animate && onscreen && !motion.matches ? requestAnimationFrame(draw) : 0;
+    }
+    function restart() {
+      cancelAnimationFrame(frame);
+      draw(performance.now());
+    }
+    const observer = animate ? new IntersectionObserver(([entry]) => {
+      onscreen = entry.isIntersecting;
+      if (onscreen && !frame) restart();
+      else if (!onscreen) { cancelAnimationFrame(frame); frame = 0; }
+    }) : null;
+    observer?.observe(element);
+    motion.addEventListener("change", restart);
+    restart();
+    return () => { cancelAnimationFrame(frame); observer?.disconnect(); motion.removeEventListener("change", restart); };
+  }, [profile, animate, activity, movement, volume]);
 
-export function describe(mint: string) {
-  const genome = genomeForMint(mint);
-  const model = createOrganismRenderModel(genome, ORGANISM_RUNTIME_CANVAS.width);
-  const { family, pigment } = model.phenotype;
-  const behavior = Number.parseInt(genome.slice(24, 26), 16);
-  const temperament = ["Curious", "Skittish", "Serene", "Restless"][behavior % 4];
-  return { model, family, pigment, temperament, drift: .75 + behavior / 255, ...traits[family] };
+  return <canvas ref={ref} className={className} width={animate ? 360 : 160} height={animate ? 360 : 160}
+    role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} />;
 }
-
-export type Encounter = ReturnType<typeof describe>;
 
 export function Portrait({ encounter, label, observation = null }: {
-  encounter: Encounter;
-  label: string;
-  observation?: HabitatObservation | null;
+  encounter: Encounter; label: string; observation?: HabitatObservation | null;
 }) {
-  return <div className="living-creature" data-temperament={encounter.temperament} style={{
-    "--drift": encounter.drift,
-    "--lineage-hue": `${encounter.pigment.hueShiftDeg * .85}deg`,
-  } as CSSProperties}>
-    <LivingPortrait model={encounter.model} observation={observation} now={observation ? Date.parse(observation.observedAt) : 0}
-      label={label} imageSizes="(max-width: 720px) 80vw, (max-width: 1100px) 44vw, 570px" />
-  </div>;
+  return <AnimalPlate className="living-creature" profile={encounter.model} label={label} observation={observation} animate />;
 }
 
-export function Thumbnail({ encounter, sizes = "96px" }: { encounter: Encounter; sizes?: string }) {
-  const { body, membrane, motion, appendages, asymmetry } = encounter.model.phenotype;
-  const layers = creatureLayers[encounter.family];
-  const style = {
-    "--thumbnail-hue": `${encounter.pigment.hueShiftDeg * 1.55}deg`,
-    "--thumbnail-saturation": encounter.pigment.saturation,
-    "--small-body-x": body.formScaleX * body.proportionScaleX,
-    "--small-body-y": body.formScaleY * body.proportionScaleY,
-    "--small-pose": `${motion.restPoseRotationDeg + asymmetry.sideRotationDeg}deg`,
-    "--small-fin-x": membrane.primaryScaleX * appendages.finScaleXMul,
-    "--small-fin-y": membrane.primaryScaleY * appendages.finScaleYMul,
-    "--small-fin-opacity": membrane.opacity * appendages.finOpacityMul,
-  } as CSSProperties;
-  return <span className="thumbnail" aria-hidden="true" style={style}>
-    <Image className="thumb-fins" src={layers.fins} sizes={sizes} alt="" draggable={false} />
-    <Image className="thumb-body" src={layers.body} sizes={sizes} alt="" draggable={false} />
-  </span>;
+export function Thumbnail({ encounter }: { encounter: Encounter }) {
+  return <AnimalPlate className="thumbnail" profile={encounter.model} observation={null} animate={false} />;
 }

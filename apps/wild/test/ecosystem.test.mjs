@@ -21,7 +21,7 @@ if (!isMainThread) {
   parentPort.postMessage("ready");
   const gate = new Int32Array(workerData.gate);
   Atomics.wait(gate, 0, 0);
-  parentPort.postMessage(store.discover(undefined, "shoals", mint, undefined, now));
+  parentPort.postMessage(store.capture(undefined, "shoals", mint, undefined, now));
   store.close();
 } else {
   test("independent SQLite connections award one first contact under simultaneous claims", async () => {
@@ -40,6 +40,8 @@ if (!isMainThread) {
       const [a, b] = await results;
       await exits;
       assert.notEqual(a.token, b.token);
+      assert.equal(a.finding.collected, true);
+      assert.equal(b.finding.collected, true);
       assert.equal(Number(a.finding.discovery.first) + Number(b.finding.discovery.first), 1);
       assert.equal(store.history(mint, 5, 0).length, 2);
       const winner = a.finding.discovery.first ? a : b;

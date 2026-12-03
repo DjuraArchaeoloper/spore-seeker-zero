@@ -1,0 +1,326 @@
+"use client";
+
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import type { Habitat, Signal } from "../../lib/ecosystem";
+import { anatomy, sequence } from "./anatomy";
+import { CAMERA_MAX, CAMERA_MIN, clamp, habitatPosition, HORIZON, trackCapture, waters } from "./current";
+import { sprite, swimmer } from "./render";
+import { Icon } from "../Icons";
+
+type Diver = { signal: Signal; model: ReturnType<typeof anatomy>; radius: number; x: number; y: number; heading: number; effort: number; index: number };
+type Gesture = { id: number; diver?: Diver; lastX: number; progress: number };
+type Controls = { turn: (step: number) => void; closest: () => void };
+type Spark = { x: number; y: number; time: number; hue: number };
+
+export function Dive({ habitat, signals, captured, daily, unavailable, onCapture, onRoam }: {
+  habitat: Habitat;
+  signals: Signal[];
+  captured: ReadonlySet<string>;
+  daily: ReadonlySet<string>;
+  unavailable: boolean;
+  onCapture: (mint: string) => Promise<boolean>;
+  onRoam: () => void;
+}) {
+  const stage = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const cameraLayer = useRef<HTMLDivElement>(null);
+  const marker = useRef<HTMLDivElement>(null);
+  const meter = useRef<HTMLDivElement>(null);
+  const compass = useRef<HTMLSpanElement>(null);
+  const pointerEvent = useRef<(event: PointerEvent<HTMLDivElement>, phase: "start" | "move" | "end" | "leave") => void>(undefined);
+  const controls = useRef<Controls>(undefined);
+  const current = useRef({ captured, daily, onCapture, onRoam });
+  const [canvasUnavailable, setCanvasUnavailable] = useState(false);
+  const [assist, setAssist] = useState(false);
+  current.current = { captured, daily, onCapture, onRoam };
+  const hasLife = signals.some(({ mint }) => !captured.has(mint));
+
+  useEffect(() => {
+    const field = stage.current;
+    const surface = canvas.current;
+    const context = surface?.getContext("2d", { alpha: true });
+    const backdrop = cameraLayer.current;
+    const cue = marker.current;
+    const progressRing = meter.current;
+    const compassPointer = compass.current;
+    if (!field || !surface || !backdrop || !cue || !progressRing || !compassPointer) return;
+    if (!context) setCanvasUnavailable(true);
+    const creatures: Diver[] = signals.map((signal, index) => ({
+      signal, index, model: anatomy(signal.mint), radius: 0, x: 0, y: 0, heading: 1, effort: 1,
+    }));
+    for (const creature of creatures) sprite(creature.model);
+
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const water = waters[habitat];
+    const random = sequence(habitat.charCodeAt(0) * 12132);
+    const particles = Array.from({ length: water.particles }, () => ({
+      x: random(), y: random(), depth: .2 + random() * .8, seed: random() * 6,
+    }));
+    const sparks: Spark[] = [];
+    let width = 1;
+    let height = 1;
+    let camera = .5;
+    let targetCamera = .5;
+    let lastParallax = -1;
+    let previous = 0;
+    let time = 0;
+    let animation = 0;
+    let pending = false;
+    let frameAvailable = true;
+    let gesture: Gesture | undefined;
+    let pointer: { x: number; y: number } | undefined;
+
+    const resize = () => {
+      const rect = field.getBoundingClientRect();
+      width = Math.max(1, rect.width);
+      height = Math.max(1, rect.height);
+      const density = Math.min(1.55, window.devicePixelRatio || 1);
+      surface.width = Math.round(width * density);
+      surface.height = Math.round(height * density);
+      context?.setTransform(density, 0, 0, density, 0, 0);
+      lastParallax = -1;
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(field);
+
+    function position(creature: Diver) {
+      return { x: ((creature.x - camera) * HORIZON + .5) * width, y: creature.y * height };
+    }
+
+    function visible() {
+      return creatures.filter((creature) => !current.current.captured.has(creature.signal.mint));
+    }
+
+    function nearest(x: number, y: number, inReach: boolean) {
+      let choice: Diver | undefined;
+      let best = Number.POSITIVE_INFINITY;
+      for (const creature of visible()) {
+        const point = position(creature);
+        const distance = Math.hypot(point.x - x, point.y - y);
+        if (point.x < -20 || point.x > width + 20) continue;
+        if (inReach && distance > creature.radius * .72 + 18) continue;
+        if (distance < best) { best = distance; choice = creature; }
+      }
+      return choice;
+    }
+
+    function drawReticle(target?: Diver) {
+      if (!target || pending) {
+        cue!.hidden = true;
+        return;
+      }
+      const point = position(target);
+      const span = Math.max(55, target.radius * 1.62);
+      cue!.hidden = false;
+      cue!.style.transform = `translate3d(${point.x - span / 2}px,${point.y - span / 2}px,0)`;
+      cue!.style.width = `${span}px`;
+      cue!.style.height = `${span}px`;
+      cue!.dataset.tracking = String(Boolean(gesture?.diver));
+      progressRing!.style.setProperty("--bond", `${(gesture?.progress ?? 0) * 360}deg`);
+    }
+
+    function capture(target: Diver) {
+      if (pending || current.current.captured.has(target.signal.mint)) return;
+      pending = true;
+      gesture = undefined;
+      const { x, y } = position(target);
+      if (!reduce.matches) sparks.push({ x, y, time, hue: target.model.hue });
+      void current.current.onCapture(target.signal.mint).finally(() => { pending = false; });
+    }
+
+    function onPointer(event: PointerEvent<HTMLDivElement>, phase: "start" | "move" | "end" | "leave") {
+      if (phase === "leave") {
+        if (!gesture) pointer = undefined;
+        return;
+      }
+      if (phase === "end") {
+        if (gesture?.id === event.pointerId) gesture = undefined;
+        if (event.pointerType !== "mouse") pointer = undefined;
+        return;
+      }
+      if (!event.isPrimary) return;
+      const rect = field!.getBoundingClientRect();
+      pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      if (phase === "start" && event.button === 0) {
+        const diver = nearest(pointer.x, pointer.y, true);
+        gesture = { id: event.pointerId, diver, lastX: pointer.x, progress: 0 };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        current.current.onRoam();
+      } else if (gesture && gesture.id === event.pointerId && !gesture.diver) {
+        targetCamera = clamp(targetCamera + (gesture.lastX - pointer.x) / (width * HORIZON), CAMERA_MIN, CAMERA_MAX);
+        gesture.lastX = pointer.x;
+      }
+    }
+
+    function turn(step: number) {
+      targetCamera = clamp(targetCamera + step * .17, CAMERA_MIN, CAMERA_MAX);
+      current.current.onRoam();
+    }
+
+    controls.current = {
+      turn,
+      closest: () => {
+        const creature = nearest(width * .55, height * .51, false) ?? visible().reduce<Diver | undefined>((best, candidate) =>
+          !best || Math.abs(candidate.x - camera) < Math.abs(best.x - camera) ? candidate : best, undefined);
+        if (!creature) return;
+        targetCamera = clamp(creature.x, CAMERA_MIN, CAMERA_MAX);
+        if (!context || reduce.matches) camera = targetCamera;
+        current.current.onRoam();
+        capture(creature);
+      },
+    };
+    pointerEvent.current = onPointer;
+
+    function frame(timestamp: number) {
+      const dt = previous ? clamp((timestamp - previous) / 1000, 0, .055) : 0;
+      previous = timestamp;
+      if (!reduce.matches) time += dt;
+      const motionScale = reduce.matches ? 1 : 1 - Math.exp(-dt * 12);
+      camera += (targetCamera - camera) * motionScale;
+      if (Math.abs(camera - lastParallax) >= .001) {
+        backdrop!.style.setProperty("--offset", `${(.5 - camera) * 100}%`);
+        compassPointer!.style.left = `${(camera - CAMERA_MIN) / (CAMERA_MAX - CAMERA_MIN) * 100}%`;
+        lastParallax = camera;
+      }
+      for (const creature of creatures) {
+        Object.assign(creature, habitatPosition(habitat, creature.model, creature.signal, creature.index, time, reduce.matches));
+        const depth = creature.index === 0 ? 1.13 : .69 + (creature.index % 7) * .052;
+        creature.radius = Math.min(131, Math.max(width < 620 ? 67 : 80, Math.min(width, height) * .185)) * creature.model.size * depth;
+      }
+      const followed = gesture?.diver;
+      if (followed && pointer && gesture && !pending) {
+        const point = position(followed);
+        const reach = followed.radius * .83 + 23;
+        gesture.progress = trackCapture(gesture.progress, Math.hypot(point.x - pointer.x, point.y - pointer.y), reach, dt);
+        if (gesture.progress === 1) capture(followed);
+      }
+      const aim = followed ?? (pointer ? nearest(pointer.x, pointer.y, true) : undefined);
+      drawReticle(aim);
+      if (context) {
+        context.clearRect(0, 0, width, height);
+        const storm = habitat === "storm" ? Math.sin(time * .67) * 1.9 : 0;
+        for (const p of particles) {
+          const x = ((p.x - camera * p.depth * .3 + time * (.008 * p.depth + storm * .008) + 400) % 1) * width;
+          const y = ((p.y - time * (habitat === "shoals" ? .009 : .004) * p.depth + 400) % 1) * height;
+          context.beginPath();
+          context.arc(x, y + Math.sin(time + p.seed) * 7, .6 + p.depth * 1.2, 0, Math.PI * 2);
+          context.fillStyle = water.tint;
+          context.globalAlpha = Math.max(.15, .48 + Math.sin(time * 2 + p.seed) * .24);
+          context.fill();
+        }
+        context.globalAlpha = 1;
+        if (pointer && (habitat === "deep" || habitat === "reef")) {
+          const beam = context.createRadialGradient(pointer.x, pointer.y, 4, pointer.x, pointer.y, water.lens);
+          beam.addColorStop(0, habitat === "deep" ? "#a6edff32" : "#aefbe328");
+          beam.addColorStop(.5, "#acfee317");
+          beam.addColorStop(1, "#9ae1ff00");
+          context.fillStyle = beam;
+          context.fillRect(pointer.x - water.lens, pointer.y - water.lens, water.lens * 2, water.lens * 2);
+        }
+        const living = visible().sort((a, b) => a.radius - b.radius);
+        for (const creature of living) {
+          const point = position(creature);
+          if (point.x < -creature.radius || point.x > width + creature.radius) continue;
+          const distance = pointer ? Math.hypot(point.x - pointer.x, point.y - pointer.y) : width;
+          const lit = clamp(1 - distance / water.lens);
+          const anchored = creature.index === 0 || current.current.daily.has(creature.signal.mint);
+          const cover = habitat === "reef" ? Math.max(0, Math.sin(creature.x * 21.5 + time * .31)) * .24 : 0;
+          const visibility = followed === creature || reduce.matches ? 1
+            : Math.max(anchored ? .84 : 0, water.visibility + (1 - water.visibility) * lit - cover * (1 - lit));
+          if (current.current.daily.has(creature.signal.mint)) {
+            const y = point.y - creature.radius * .62;
+            context.fillStyle = "#f8e6ad";
+            context.beginPath();
+            context.moveTo(point.x, y - 6);
+            context.lineTo(point.x + 4, y);
+            context.lineTo(point.x, y + 6);
+            context.lineTo(point.x - 4, y);
+            context.closePath();
+            context.fill();
+          }
+          swimmer(context, creature.model, sprite(creature.model), [point.x, point.y], creature.radius,
+            creature.heading, time, visibility, creature.effort);
+        }
+        if (!reduce.matches) for (let i = sparks.length - 1; i >= 0; i--) {
+          const spark = sparks[i];
+          const elapsed = (time - spark.time) / .58;
+          if (elapsed > 1) { sparks.splice(i, 1); continue; }
+          context.globalAlpha = 1 - elapsed;
+          context.strokeStyle = water.tint;
+          context.lineWidth = 1.4;
+          context.beginPath();
+          context.arc(spark.x, spark.y, 25 + elapsed * 103, 0, Math.PI * 2);
+          context.stroke();
+          for (let ray = 0; ray < 16; ray++) {
+            const angle = ray / 16 * Math.PI * 2;
+            const spread = 31 + elapsed * (75 + ray % 3 * 12);
+            context.fillStyle = `hsl(${spark.hue + ray * 5}, 90%, 80%)`;
+            context.fillRect(spark.x + Math.cos(angle) * spread, spark.y + Math.sin(angle) * spread, 3, 3);
+          }
+          context.globalAlpha = 1;
+        }
+      }
+      animation = frameAvailable ? window.requestAnimationFrame(frame) : 0;
+    }
+
+    const intersection = new IntersectionObserver(([entry]) => {
+      frameAvailable = entry.isIntersecting;
+      if (!frameAvailable) {
+        window.cancelAnimationFrame(animation);
+        animation = 0;
+      } else if (!animation) {
+        previous = 0;
+        animation = window.requestAnimationFrame(frame);
+      }
+    });
+    intersection.observe(field);
+    animation = window.requestAnimationFrame(frame);
+    return () => {
+      observer.disconnect();
+      intersection.disconnect();
+      window.cancelAnimationFrame(animation);
+      pointerEvent.current = undefined;
+      controls.current = undefined;
+    };
+  }, [habitat, signals]);
+
+  function keyboard(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.target !== event.currentTarget || event.repeat) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      controls.current?.turn(event.key === "ArrowLeft" ? -1 : 1);
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      controls.current?.closest();
+    }
+  }
+
+  return <>
+    <div className="dive-parallax" ref={cameraLayer} aria-hidden="true" />
+    <div className="dive-surface" ref={stage} tabIndex={0} role="region" aria-label="Explore the habitat"
+      aria-describedby="swim-controls" onKeyDown={keyboard}
+      onPointerDown={(event) => pointerEvent.current?.(event, "start")}
+      onPointerMove={(event) => pointerEvent.current?.(event, "move")}
+      onPointerUp={(event) => pointerEvent.current?.(event, "end")}
+      onPointerCancel={(event) => pointerEvent.current?.(event, "end")}
+      onLostPointerCapture={(event) => pointerEvent.current?.(event, "end")}
+      onPointerLeave={(event) => pointerEvent.current?.(event, "leave")}>
+      <canvas ref={canvas} aria-hidden="true" />
+      <div ref={marker} className="dive-reticle" aria-hidden="true" hidden><div ref={meter} /><i /></div>
+    </div>
+    <div className="dive-controls">
+      <p id="swim-controls">Drag the water to explore. Hold on a creature and follow it to capture.
+        <span className="sr-only"> Use the left and right arrows to explore or Enter to capture a nearby creature.</span>
+      </p>
+      <div className="dive-compass" aria-hidden="true"><span ref={compass} /></div>
+      <button className="dive-help" aria-expanded={assist} onClick={() => setAssist(!assist)}><Icon name="crosshair" size={15} /> Capture assist</button>
+      {(assist || canvasUnavailable) && <div className="assist-buttons">
+        <button className="secondary" aria-label="Explore left" onClick={() => controls.current?.turn(-1)}><Icon name="left" size={17} /></button>
+        <button className="secondary" aria-label="Explore right" onClick={() => controls.current?.turn(1)}><Icon name="right" size={17} /></button>
+        <button className="primary" disabled={!hasLife || unavailable} onClick={() => controls.current?.closest()}>Capture nearest creature</button>
+      </div>}
+    </div>
+  </>;
+}

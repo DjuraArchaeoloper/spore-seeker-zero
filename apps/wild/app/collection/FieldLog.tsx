@@ -8,9 +8,13 @@ import { expedition, invitationFromLocation } from "../client";
 import { Icon } from "../Icons";
 import { Share } from "../Share";
 import { SpeciesTile } from "../Shell";
-import { describe, Thumbnail } from "../Specimen";
+import { Thumbnail } from "../Specimen";
+import { describe } from "../dive/anatomy";
 
-type FieldLogData = { explorer: Explorer | null; collection: CollectionItem[]; more: boolean };
+import type { Progress } from "../../lib/play";
+import { ExpeditionProgress } from "./Progress";
+
+type FieldLogData = { progress: Progress; explorer: Explorer | null; collection: CollectionItem[]; more: boolean };
 
 export function FieldLog() {
   const [data, setData] = useState<FieldLogData | null>(null);
@@ -95,6 +99,7 @@ export function FieldLog() {
         {data.more && <button className="secondary" onClick={() => setPage(page + 1)}>Next page</button>}
       </div>}
     </section>
+    {data && <ExpeditionProgress record={data.progress} />}
     {data && (explorer?.handle ? (
       <section className="journal-expedition">
         <div><p className="overline">From your expedition</p><h2>Send a spore</h2><p>Invite a friend. Their discoveries become part of your shared trail.</p></div>
@@ -126,7 +131,7 @@ export function FieldLog() {
     {legacy.length > 0 && <section className="legacy" aria-labelledby="legacy-title">
       <p className="overline">First Contact archive</p><h2 id="legacy-title">Local finds</h2>
       <p className="note">These original finds are saved in this browser, without a verified discovery claim.</p>
-      <ul>{legacy.map(({ species }) => <li key={species.mint}><Thumbnail encounter={describe(species.mint)} sizes="48px" /><span dir="auto">{species.name}</span></li>)}</ul>
+      <ul>{legacy.map(({ species }) => <li key={species.mint}><Thumbnail encounter={describe(species.mint)} /><span dir="auto">{species.name}</span></li>)}</ul>
     </section>}
     <p className="note ownership">Your journal records species. It does not confer ownership of tokens.</p>
   </main>;

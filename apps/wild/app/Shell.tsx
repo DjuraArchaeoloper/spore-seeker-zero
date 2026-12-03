@@ -3,7 +3,8 @@ import { COINGECKO_ATTRIBUTION_URL } from "@spore/shared/habitat";
 import type { CatalogueSpecies, Discovery } from "../lib/ecosystem";
 import { HABITATS, rarity } from "../lib/ecosystem";
 import { Icon } from "./Icons";
-import { describe, Thumbnail } from "./Specimen";
+import { Thumbnail } from "./Specimen";
+import { describe } from "./dive/anatomy";
 import { GameNav } from "./GameNav";
 
 export function Topbar() {
@@ -46,13 +47,14 @@ export function SpeciesTile({ detail, first = false, collectedAt }: {
   detail: CatalogueSpecies; first?: boolean; collectedAt?: string;
 }) {
   const { species, observation } = detail;
+  const encounter = describe(species.mint);
   const hasReading = collectedAt && observation && Date.parse(observation.observedAt) > Date.parse(collectedAt);
   return <Link className="species-tile" href={`/species/${species.mint}`}>
-    <span className="tile-art"><Thumbnail encounter={describe(species.mint)} sizes="(max-width: 650px) 42vw, 250px" />
+    <span className="tile-art"><Thumbnail encounter={encounter} />
       {hasReading && <span className="tile-reading"><i /> New reading</span>}
     </span>
     <span className="tile-text">
-      <span className="mono">{first ? "First finder" : rarity(observation?.transactions24h ?? null)}</span>
+      <span className="mono">{first ? "First finder" : rarity(observation?.transactions24h ?? null)}{encounter.iridescent ? " · Iridescent" : ""}</span>
       <strong dir="auto">{species.name}</strong><span dir="auto">{species.symbol}</span>
     </span>
   </Link>;
