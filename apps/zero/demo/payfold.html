@@ -1285,15 +1285,16 @@ function replay(closes, fee, floor, days, stablePercent) {
 function payout(fee, percent, market) {
   const stable = Math.round(((fee * percent) / 100) * 1e6) / 1e6;
   const precision = Math.min(8, market.decimals);
-  const tokens = ((fee - stable) / market.price).toFixed(precision);
+  const tokenValue = (fee * (100 - percent)) / 100;
+  const tokens = (tokenValue / market.price).toFixed(precision);
   if (/[eE]/.test(tokens))
     throw new Error("This token quantity is too large to represent.");
   const [whole, fraction = ""] = tokens.split(".");
   const raw = BigInt(whole + fraction.padEnd(market.decimals, "0")).toString();
   if (
-    fee > stable &&
+    tokenValue > 0 &&
     (BigInt(raw) === 0n ||
-      Math.abs(Number(tokens) * market.price - (fee - stable)) > 0.01)
+      Math.abs(Number(tokens) * market.price - tokenValue) > 0.01)
   ) {
     throw new Error(
       "This mint cannot represent the proposed fee to within one cent. Adjust the fee or choose another token.",

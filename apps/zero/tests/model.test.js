@@ -50,3 +50,10 @@ test("quote uses exactly the SPL quantity printed on the proposal", () => {
   assert.equal(payout(100, 20, { price: 3, decimals: 9 }).raw, "26666666670");
   assert.throws(() => payout(1000000, 0, { price: 1e-17, decimals: 9 }));
 });
+
+test("an all-USDC token-denominated fee never creates residual token units", () => {
+  const market = {price: 0.00000195, decimals: 9};
+  const terms = payout(126.12345678, 100, market);
+  assert.equal(terms.raw, "0");
+  assert.equal(terms.stable, 126.123457);
+});
