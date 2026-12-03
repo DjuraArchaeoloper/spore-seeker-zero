@@ -8,8 +8,12 @@ import { Icon } from "./Icons";
 import { describe, Portrait, Thumbnail } from "./Specimen";
 
 const PAGE_SIZE = 5;
-const time = (days: number) => days < 1 / 24 ? `${Math.max(1, Math.floor(days * 1440))} min`
-  : days < 1 ? `${Math.floor(days * 24)} hr` : `${Math.floor(days)} days`;
+function time(days: number) {
+  if (days < 1 / 24) return `${Math.max(1, Math.floor(days * 1440))} min`;
+  if (days < 1) return `${Math.floor(days * 24)} hr`;
+  const whole = Math.floor(days);
+  return `${whole} ${whole === 1 ? "day" : "days"}`;
+}
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
 function signalDetail(habitat: Habitat, signal: Signal) {
@@ -17,7 +21,7 @@ function signalDetail(habitat: Habitat, signal: Signal) {
     case "shoals": return `Opened ${time(signal.ageDays)} ago`;
     case "reef": return `${time(signal.ageDays)} in the current`;
     case "storm": return `${compact.format(Math.abs(signal.movement ?? 0))}% movement`;
-    case "deep": return `${signal.swaps} swaps in 24h`;
+    case "deep": return signal.swaps === null ? "Swaps unavailable" : `${signal.swaps} ${signal.swaps === 1 ? "swap" : "swaps"} in 24h`;
   }
 }
 
