@@ -27,6 +27,7 @@ let runSerial = 0;
 let phase = null;
 let result = null;
 let nextBoundary = 0;
+let archiveStart = null;
 let lockedDay = false;
 let hintCell = null;
 const cells = [];
@@ -255,7 +256,8 @@ function run() {
   render();
   function frame(now) {
     if (flight !== runSerial) return;
-    phase = reduceMotion.matches ? 1 : Math.min(1, (now - started) / 1250);
+    // The first callback can carry a frame timestamp just before the click.
+    phase = reduceMotion.matches ? 1 : Math.max(0, Math.min(1, (now - started) / 1250));
     if (phase < 1) {
       draw();
       requestAnimationFrame(frame);
@@ -304,6 +306,7 @@ async function loadDay(day, { update = true, restoreCapture = false } = {}) {
     if (!validPuzzle(data.puzzle) || data.puzzle.source !== 'coingecko') throw new Error('Invalid tide');
     if (request !== serial) return;
     nextBoundary = Date.parse(data.latest) + dayMs * 2;
+    archiveStart = data.archiveStart;
     setPuzzle(data.puzzle, { mode: 'daily', restoreCapture });
   } catch (error) {
     if (request !== serial) return;
@@ -417,9 +420,30 @@ function showLog() {
     });
     list.append(button);
   }
-  openDrawer('Field log', entries.length
+  const description = entries.length
     ? element('p', '', 'Your completed charts, saved in this browser.')
-    : element('p', '', 'Bring all three signals home to save your first chart.'), list);
+    : element('p', '', 'Bring all three signals home to save your first chart.');
+  if (!archiveStart || !nextBoundary) return openDrawer('Field log', description, list);
+
+  const archive = element('form', 'archive-search');
+  const date = element('input');
+  date.type = 'date';
+  date.id = 'archive-date';
+  date.required = true;
+  date.min = archiveStart;
+  date.max = new Date(nextBoundary - dayMs * 2).toISOString().slice(0, 10);
+  date.value = new Date(Date.parse(date.max) - dayMs).toISOString().slice(0, 10);
+  const label = element('label', '', 'Revisit a tide (UTC)');
+  label.htmlFor = date.id;
+  const button = element('button', 'drawer-action', 'Open chart');
+  button.type = 'submit';
+  archive.append(label, date, button);
+  archive.addEventListener('submit', event => {
+    event.preventDefault();
+    drawer.close();
+    loadDay(date.value);
+  });
+  openDrawer('Field log', description, list, archive);
 }
 
 function selectTool(direction) {

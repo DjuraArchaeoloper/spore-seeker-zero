@@ -1,7 +1,8 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { createTideLoader, knownDay, lastClosedDay } from './tides.mjs';
+import { parseArgs } from 'node:util';
+import { ARCHIVE_DAYS, createTideLoader, knownDay, lastClosedDay } from './tides.mjs';
 
 const publicDir = new URL('./public/', import.meta.url);
 const files = new Map([
@@ -43,7 +44,8 @@ export function createApp({ load = createTideLoader({
         if (!knownDay(day, clock())) return send(404, 'application/json', '{"error":"Tide outside archive window"}');
         const puzzle = await load(day);
         if (!puzzle) return send(503, 'application/json', '{"error":"Recorded tide unavailable"}');
-        return send(200, 'application/json', JSON.stringify({ puzzle, latest }),
+        const archiveStart = new Date(Date.parse(latest) - (ARCHIVE_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
+        return send(200, 'application/json', JSON.stringify({ puzzle, latest, archiveStart }),
           url.searchParams.has('day') ? 'public, max-age=300' : 'no-store');
       }
       const file = files.get(url.pathname);
@@ -57,7 +59,10 @@ export function createApp({ load = createTideLoader({
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const port = Number(process.env.PORT || 3000);
-  const host = process.env.HOST || '0.0.0.0';
+  const { values } = parseArgs({
+    options: { port: { type: 'string' }, host: { type: 'string' }, strictPort: { type: 'boolean' } },
+  });
+  const port = Number(values.port ?? (process.env.PORT || 3000));
+  const host = values.host ?? (process.env.HOST || '0.0.0.0');
   createApp().listen(port, host, () => console.log('Tidemark listening on port ' + port));
 }
