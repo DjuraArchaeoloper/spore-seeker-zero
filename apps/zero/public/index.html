@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fafaf8">
+<meta name="description" content="Replay a fixed-token job offer against real Solana market history and draft payment terms that fit your budget.">
+<title>Payfold — Token pay studio</title>
+<link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="sliders" viewBox="0 0 24 24"><path d="M4 7h10m4 0h2M4 17h3m4 0h9"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+<symbol id="chart" viewBox="0 0 24 24"><path d="M3 4v16h18M6 14l4-5 4 4 6-8"/></symbol>
+<symbol id="folder" viewBox="0 0 24 24"><path d="M3 7V5h7l2 3h9v11H3z"/></symbol>
+<symbol id="sheet" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15l-3-2-3 2-3-2-3 2-2-1zM8 8h7M8 12h8M8 15h5"/></symbol>
+<symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-11v1"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="stamp" viewBox="0 0 24 24"><path d="M4 16v4h16v-4l-5-2v-2c0-2 2-3 2-6a5 5 0 0 0-10 0c0 3 2 4 2 6v2zM5 23h14"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></symbol>
+<symbol id="stack" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5"/></symbol>
+<symbol id="refresh" viewBox="0 0 24 24"><path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/></symbol>
+</svg>
+<header><div class="nav-wrap">
+<a class="brand" href="/" aria-label="Payfold home"><img src="/assets/mark.svg" alt="">Payfold</a>
+<nav aria-label="Workspace"><a class="active-link" href="#studio">Offer studio</a><button id="saved-open"><svg><use href="#folder"/></svg>Saved offers</button></nav>
+<span class="network"><i class="solana" aria-hidden="true"><i></i></i>Solana mainnet</span>
+</div></header>
+<main id="studio">
+<section class="hero"><div class="hero-copy"><div class="hero-label"><span class="small-rule"></span> TOKEN PAY SIMULATOR</div>
+<h1>Stress-test your<br><em>token paycheck.</em></h1>
+<p>See what your offer could have been worth on payday. Turn the numbers into terms you can send.</p></div>
+<div class="hero-art"><img src="/assets/printer.webp" alt="" fetchpriority="high"></div></section>
+<div class="workspace">
+<section class="card terms" aria-labelledby="terms-title"><div class="card-head"><span class="icon-tile"><svg><use href="#sliders"/></svg></span><h2 id="terms-title">Offer terms</h2><button id="terms-toggle" aria-controls="fields" aria-expanded="false">Edit terms</button></div><p id="compact-terms"></p>
+<div class="form-fields" id="fields">
+<label for="token">Payment token</label><div class="token-select"><span id="token-symbol" class="token-icon">J</span><select id="token"></select></div>
+<div id="mint-box" hidden><label for="mint">Solana mint address</label><div class="mint-input"><input id="mint" autocomplete="off" spellcheck="false" placeholder="Paste the token mint"><button id="load-mint" type="button">Load</button></div></div>
+<div class="field-pair"><div><label for="fee">Offered amount</label><div class="amount-field"><input id="fee" type="number" inputmode="decimal" value="2500" min="0.000001" step="any"><select id="unit" aria-label="Offer currency"><option>USD</option><option value="token">JUP</option></select></div></div>
+<div><label for="floor">Minimum payday</label><div class="amount-field"><input id="floor" type="number" inputmode="decimal" value="2000" min="0" step="any"><span>USD</span></div></div></div>
+<fieldset><legend>Time until payment</legend><div class="segments" id="delays"><label><input type="radio" name="days" value="7">7 days</label><label><input type="radio" name="days" value="14" checked>14 days</label><label><input type="radio" name="days" value="30">30 days</label></div></fieldset>
+<div class="split-control"><label for="split">Payment split</label><div class="split-labels"><span><i></i><b id="token-percent">100% JUP</b></span><span><i></i><b id="stable-percent">0% USDC</b></span></div><input id="split" type="range" min="0" max="100" value="0" aria-label="USDC percentage"></div>
+<p class="form-note">Token units are fixed when you agree to the offer. USDC is modeled at $1.</p>
+</div></section>
+<section class="card replay" aria-labelledby="replay-title"><div class="card-head"><span class="icon-tile"><svg><use href="#chart"/></svg></span><h2 id="replay-title">Payday replay</h2><span id="status" class="status">Loading data</span></div>
+<div id="error" class="error" hidden role="status"></div>
+<div id="result" hidden><div class="result-summary"><div class="sub-label">Lowest historical payday</div><div class="result-line"><strong id="worst"></strong><span id="gap"></span></div><p id="missed"></p></div>
+<div class="plot-head"><span><i class="line-key"></i>Payday value</span><span><i class="floor-key"></i>Your minimum</span></div>
+<svg id="plot" viewBox="0 0 580 150" preserveAspectRatio="none" tabindex="0" role="img" aria-label="Historical payday values. Use the left and right arrow keys to inspect individual paydays."></svg>
+<div class="plot-dates"><span id="first-date"></span><span id="plot-readout" aria-live="polite"></span><span id="last-date"></span></div>
+<div class="proposal-row"><div><h3 id="proposal-title">Counteroffer</h3><p id="proposal-hint"></p></div><button id="draft-open" class="primary"><svg><use href="#sheet"/></svg>Draft terms</button></div>
+</div></section>
+</div>
+<div class="data-bar"><div><svg><use href="#stack"/></svg><a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Powered by CoinGecko API</a><span class="dot-separator">·</span><span id="asof">Fetching market history</span></div><button id="method-open"><svg><use href="#info"/></svg>How it works</button></div>
+</main>
+<dialog id="detail"><div class="dialog-shell"><div class="dialog-top"><span class="dialog-kicker" id="dialog-kicker"></span><button class="icon-button" id="dialog-close" aria-label="Close"><svg><use href="#close"/></svg></button></div><div id="dialog-content"></div></div></dialog>
+</body></html>
