@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import type { HabitatObservation } from "@spore/shared/habitat";
 import type { Anatomy, Encounter } from "./dive/anatomy";
 import { sprite, swimmer } from "./dive/render";
+import { useCreatureArtist } from "./dive/preview";
 
 function AnimalPlate({ profile, animate, label, observation, className }: {
   profile: Anatomy;
@@ -13,6 +14,7 @@ function AnimalPlate({ profile, animate, label, observation, className }: {
   className: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const artist = useCreatureArtist();
   const activity = observation?.transactions24h ?? null;
   const movement = observation?.priceMovement24hPct ?? null;
   const volume = observation?.volume24hUsd ?? null;
@@ -20,7 +22,7 @@ function AnimalPlate({ profile, animate, label, observation, className }: {
     const element = ref.current;
     const ctx = element?.getContext("2d");
     if (!element || !ctx) return;
-    const image = sprite(profile);
+    const image = artist ? null : sprite(profile);
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let frame = 0;
     let onscreen = true;
@@ -35,8 +37,14 @@ function AnimalPlate({ profile, animate, label, observation, className }: {
         ctx!.save();
         ctx!.translate(center, center);
         ctx!.rotate(turn);
-        swimmer(ctx!, profile, image, [0, 0], center * ((animate ? .87 : .95) + flare), 1,
-          animate && !motion.matches ? now * .001 : 0, 1, effort);
+        const seconds = animate && !motion.matches ? now * .001 : 0;
+        const radius = center * ((animate ? .87 : .95) + flare);
+        if (artist) {
+          if (animate) artist.paint(ctx!, profile, [0, 0], radius, 1, seconds, 1, effort, "portrait");
+          else ctx!.drawImage(artist.still(profile), -center, -center, center * 2, center * 2);
+        } else if (image) {
+          swimmer(ctx!, profile, image, [0, 0], radius, 1, seconds, 1, effort);
+        }
         ctx!.restore();
         previous = now;
       }
@@ -55,9 +63,9 @@ function AnimalPlate({ profile, animate, label, observation, className }: {
     motion.addEventListener("change", restart);
     restart();
     return () => { cancelAnimationFrame(frame); observer?.disconnect(); motion.removeEventListener("change", restart); };
-  }, [profile, animate, activity, movement, volume]);
+  }, [artist, profile, animate, activity, movement, volume]);
 
-  return <canvas ref={ref} className={className} width={animate ? 360 : 160} height={animate ? 360 : 160}
+  return <canvas ref={ref} data-renderer={artist?.MENAGERIE_VERSION} className={className} width={animate ? 360 : 160} height={animate ? 360 : 160}
     role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} />;
 }
 

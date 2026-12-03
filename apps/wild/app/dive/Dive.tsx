@@ -5,6 +5,7 @@ import type { Habitat, Signal } from "../../lib/ecosystem";
 import { anatomy, sequence } from "./anatomy";
 import { CAMERA_MAX, CAMERA_MIN, clamp, habitatPosition, HORIZON, trackCapture, waters } from "./current";
 import { sprite, swimmer } from "./render";
+import { useCreatureArtist } from "./preview";
 import { Icon } from "../Icons";
 
 type Diver = { signal: Signal; model: ReturnType<typeof anatomy>; radius: number; x: number; y: number; heading: number; effort: number; index: number };
@@ -21,6 +22,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
   onCapture: (mint: string) => Promise<boolean>;
   onRoam: () => void;
 }) {
+  const artist = useCreatureArtist();
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const cameraLayer = useRef<HTMLDivElement>(null);
@@ -48,7 +50,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
     const creatures: Diver[] = signals.map((signal, index) => ({
       signal, index, model: anatomy(signal.mint), radius: 0, x: 0, y: 0, heading: 1, effort: 1,
     }));
-    for (const creature of creatures) sprite(creature.model);
+    if (!artist) for (const creature of creatures) sprite(creature.model);
 
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
     const water = waters[habitat];
@@ -74,7 +76,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
       const rect = field.getBoundingClientRect();
       width = Math.max(1, rect.width);
       height = Math.max(1, rect.height);
-      const density = Math.min(1.55, window.devicePixelRatio || 1);
+      const density = Math.min(artist && width < 620 ? 1.35 : 1.55, window.devicePixelRatio || 1);
       surface.width = Math.round(width * density);
       surface.height = Math.round(height * density);
       context?.setTransform(density, 0, 0, density, 0, 0);
@@ -239,8 +241,13 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
             context.closePath();
             context.fill();
           }
-          swimmer(context, creature.model, sprite(creature.model), [point.x, point.y], creature.radius,
-            creature.heading, time, visibility, creature.effort);
+          if (artist) {
+            artist.paint(context, creature.model, [point.x, point.y], creature.radius, creature.heading, time, visibility,
+              creature.effort, creature.radius < 53 ? "thumbnail" : "field", reduce.matches);
+          } else {
+            swimmer(context, creature.model, sprite(creature.model), [point.x, point.y], creature.radius,
+              creature.heading, time, visibility, creature.effort);
+          }
         }
         if (!reduce.matches) for (let i = sparks.length - 1; i >= 0; i--) {
           const spark = sparks[i];
@@ -283,7 +290,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
       pointerEvent.current = undefined;
       controls.current = undefined;
     };
-  }, [habitat, signals]);
+  }, [artist, habitat, signals]);
 
   function keyboard(event: KeyboardEvent<HTMLDivElement>) {
     if (event.target !== event.currentTarget || event.repeat) return;
@@ -307,7 +314,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
       onPointerCancel={(event) => pointerEvent.current?.(event, "end")}
       onLostPointerCapture={(event) => pointerEvent.current?.(event, "end")}
       onPointerLeave={(event) => pointerEvent.current?.(event, "leave")}>
-      <canvas ref={canvas} aria-hidden="true" />
+      <canvas ref={canvas} aria-hidden="true" data-renderer={artist?.MENAGERIE_VERSION} />
       <div ref={marker} className="dive-reticle" aria-hidden="true" hidden><div ref={meter} /><i /></div>
     </div>
     <div className="dive-controls">
