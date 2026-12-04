@@ -21,6 +21,7 @@ export default async function Expeditions({ searchParams }: { searchParams: Prom
   const deadline = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" }).format(weekStart(now) + WEEK);
 
   return <main className="wrap registry expedition-hall">
+    <div className="compete-intro"><h1>Compete together.</h1><p>Catch unique creatures, complete this week’s expedition and rise in the explorer rankings.</p></div>
     <Weekly key={progress.week} initial={{ route: current, progress }} deadline={deadline} />
     <section className="leaderboard" id="leaderboard" aria-labelledby="leaderboard-title">
       <div className="section-line">

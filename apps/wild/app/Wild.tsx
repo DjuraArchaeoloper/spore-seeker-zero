@@ -29,7 +29,8 @@ function CatchPlate({ caught, close, awards }: { caught: Catch; close: () => voi
   const { species, observation } = caught.detail;
   const form = useMemo(() => describe(species.mint), [species.mint]);
   const first = caught.discovery.first && caught.newDiscovery;
-  const elusive = rarity(observation?.transactions24h ?? null) === "Elusive";
+  const classification = rarity(observation?.transactions24h ?? null);
+  const elusive = classification === "Elusive";
   const freshness = readingStatus(observation?.observedAt, Date.now());
   const habitat = caught.discovery.habitat;
   const longestWord = Math.max(1, ...species.name.split(/\s+/u).map((word) => [...word].length));
@@ -51,7 +52,9 @@ function CatchPlate({ caught, close, awards }: { caught: Catch; close: () => voi
       </div>
       <div className="catch-record" style={{ "--name-span": longestWord } as CSSProperties}>
         <SpecimenEdition edition={edition} label={edition === "standard" ? (caught.newCollection ? "Added to your Journal" : "Encounter recorded") : undefined} />
+        <p className="catch-headline">You caught <span dir="auto">{species.symbol}</span>!</p>
         <h2 id="caught-name" dir="auto">{species.name}</h2>
+        <p className="catch-rarity">{classification === "Unclassified" ? "Rarity unavailable" : `${classification} rarity`}{classification !== "Unclassified" && <small>Based on observed pool activity</small>}</p>
         <p className="catch-taxonomy">{form.shape} <span dir="auto">{species.symbol} on Solana</span>{form.iridescent && <small>Iridescent morph</small>}</p>
         <div className="catch-observation">
           <p>{fact ?? form.note}</p>
@@ -60,9 +63,13 @@ function CatchPlate({ caught, close, awards }: { caught: Catch; close: () => voi
         {first && <p className="catch-earned"><Icon name="brand" size={15} /> Your first finder mark is on this species.</p>}
         {!first && elusive && caught.newCollection && <p className="catch-earned"><Icon name="check" size={15} /> Added to your journal</p>}
         {awards.map((award) => <p className="catch-earned" key={award}><Icon name="check" size={15} /> {award}</p>)}
+        <div className="catch-next"><strong>{caught.progress.total} {caught.progress.total === 1 ? "creature" : "creatures"} collected</strong>
+          {caught.newCollection && caught.progress.habitats[habitat] < 3 && <span>Catch {3 - caught.progress.habitats[habitat]} more in {HABITATS[habitat].name} to reach your first habitat milestone.</span>}
+          <small>Collecting a creature does not give you its token.</small>
+        </div>
         <div className="actions">
-          <button data-dialog-primary className="primary" onClick={close}>Keep diving <Icon name="forward" size={17} /></button>
-          <Link className="quiet-link" href={`/species/${species.mint}`}>Species entry <Icon name="right" size={15} /></Link>
+          <button data-dialog-primary className="primary" onClick={close}>Catch another <Icon name="forward" size={17} /></button>
+          <Link className="quiet-link" href="/collection">See my collection <Icon name="right" size={15} /></Link>
         </div>
       </div>
     </section>
@@ -238,17 +245,18 @@ export function Wild({ initialHabitat, inviter, direct, requireEntry }: { initia
     focusWater();
   }
 
-  return <main className="world" data-place={habitat} data-arrival={arrived === true ? "dive" : "opening"}
+  return <main className="world" data-place={habitat} data-beginner={progress?.total === 0} data-arrival={arrived === true ? "dive" : "opening"}
     style={{ "--place-accent": habitatTint[habitat] } as CSSProperties}>
     {arrived === null && <div className="world-loading"><Wordmark /><p role="status">Opening the Wilds…</p></div>}
     {arrived === false && <Opening enter={enter} inviter={inviter} />}
     {arrived && <section className="dive-hero" ref={section} aria-label={theme.name}>
-      <Dive habitat={habitat} signals={survey?.signals ?? emptySignals} captured={captured}
+      <Dive habitat={habitat} signals={survey?.signals ?? emptySignals} captured={captured} beginner={progress?.total === 0}
         daily={targets} weekly={weeklyTargets} unavailable={offline} onCapture={capture} onRoam={() => setError("")} />
       <div className="dive-shade" aria-hidden="true" />
       <div className="dive-heading wrap">
         <div className="dive-place" key={habitat}>
-          <h1>{theme.name}</h1>
+          <h1>{progress?.total === 0 ? "Catch your first creature" : theme.name}</h1>
+          {progress?.total === 0 && <p className="beginner-instruction">Follow the glowing creature, or press Catch a creature below.</p>}
           <button className="dive-map text-button" disabled={pending} onClick={(event) => openMap(event.currentTarget)}><Icon name="map" size={18} /> Habitat map</button>
           {inviter && <Link className="companion" href={`/explorers/${inviter}`}>With @{inviter}’s spore</Link>}
         </div>

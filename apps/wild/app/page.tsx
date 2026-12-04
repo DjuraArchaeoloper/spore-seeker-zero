@@ -5,7 +5,7 @@ import { getStore } from "../lib/server/store";
 import { Wild } from "./Wild";
 
 export function generateMetadata() {
-  return { ...sharingMetadata("/", "SPØR WILD", "Every token is a species. Dive into alien waters and collect the life you discover."),
+  return { ...sharingMetadata("/", "SPØR WILD", "Every Solana token is a creature. Catch, collect and compete. Free to play, no wallet needed."),
     title: { absolute: "SPØR WILD" } };
 }
 

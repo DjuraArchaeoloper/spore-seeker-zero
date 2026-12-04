@@ -23,7 +23,7 @@ export function RankStrip({ record }: { record: Progress }) {
 export function ExpeditionProgress({ record }: { record: Progress }) {
   const badges = achievements(record);
   return <section className="expedition-progress" id="milestones" aria-labelledby="expedition-progress-title">
-    <div className="section-line"><h2 id="expedition-progress-title">Expedition progress</h2>
+    <div className="section-line"><h2 id="expedition-progress-title">Achievements & challenges</h2>
       <p>{record.total} species recorded</p>
     </div>
     <div className="progress-waters">

@@ -7,7 +7,7 @@ import { Guide } from "./Guide";
 import { Icon } from "../Icons";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Field Guide" };
+export const metadata = { title: "Find the missing" };
 const LIMIT = 24;
 
 export default async function Catalogue({ searchParams }: { searchParams: Promise<{ page?: string; q?: string; filter?: string }> }) {
@@ -22,8 +22,8 @@ export default async function Catalogue({ searchParams }: { searchParams: Promis
   const progress = store.guideProgress(explorer?.id, items.slice(0, LIMIT).map(({ species }) => species.mint));
   return <main className="wrap registry guide">
     <div className="page-head guide-heading">
-      <div className="cabinet-title"><h1>Field Guide</h1>
-        <div className="guide-progress"><span><b>{progress.collected}</b> / {progress.total} in your Journal</span>
+      <div className="cabinet-title"><h1>Find the missing</h1>
+        <div className="guide-progress"><span><b>{progress.collected}</b> / {progress.total} in your collection</span>
           {progress.total > 0 && <progress value={progress.collected} max={progress.total} aria-label="Species collected" />}
         </div>
       </div>
@@ -36,9 +36,9 @@ export default async function Catalogue({ searchParams }: { searchParams: Promis
         </form>
       </div>
     </div>
-    <nav className="guide-modes" aria-label="Field Guide view">
+    <nav className="guide-modes" aria-label="Creature guide view">
       <Link href={search ? `/species?q=${encodeURIComponent(search)}` : "/species"} aria-current={!missing ? "page" : undefined}>All species</Link>
-      <Link href={`/species?filter=missing${search ? "&q=" + encodeURIComponent(search) : ""}`} aria-current={missing ? "page" : undefined}>Missing from your Journal</Link>
+      <Link href={`/species?filter=missing${search ? "&q=" + encodeURIComponent(search) : ""}`} aria-current={missing ? "page" : undefined}>Missing from your collection</Link>
     </nav>
     {search && <p className="search-result">Field plates matching “{search}” <Link href={missing ? "/species?filter=missing" : "/species"}>Clear search</Link></p>}
     {items.length ? <Guide items={items.slice(0, LIMIT)} marked={progress.marked} key={`${search}:${page}:${missing}`} />

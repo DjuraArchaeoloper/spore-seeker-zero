@@ -104,22 +104,22 @@ export function FieldLog() {
   const specimens = data?.collection.slice(featured ? 1 : 0) ?? [];
   return <main className="wrap registry journal">
     <div className="page-head journal-heading">
-      <div className="cabinet-title"><h1>My Journal</h1>
-        {data && <p className="cabinet-count"><Icon name="journal" size={16} /><b>{data.progress.total}</b> species collected{explorer?.handle && <span>· @{explorer.handle}</span>}</p>}
+      <div className="cabinet-title"><h1>My collection</h1>
+        {data && <p className="cabinet-count"><Icon name="journal" size={16} /><b>{data.progress.total}</b> {data.progress.total === 1 ? "creature" : "creatures"} collected{explorer?.handle && <span>· @{explorer.handle}</span>}</p>}
       </div>
       <div className="actions cabinet-actions"><Link href="/sanctuary" className="secondary"><Icon name="leaf" size={17} /> My Sanctuary</Link>
-        <Link href="/" className="primary"><Icon name="current" size={17} /> Return to the Wilds</Link></div>
+        <Link href="/" className="primary"><Icon name="current" size={17} /> Catch another</Link></div>
     </div>
     {error && <div className="journal-error" role="alert"><span>{error}</span>
       {!data && <button className="secondary" onClick={() => { setError(""); setAttempt((value) => value + 1); }}>Try again</button>}
     </div>}
     {data && <nav className="journal-index" aria-label="Journal sections">
-      <a href="#specimens">Specimens</a><a href="#milestones">Milestones</a>
+      <a href="#specimens">My creatures</a><Link href="/species">Find the missing</Link><a href="#milestones">Achievements</a>
       {data.progress.total > 0 && <a href="#changes">Living record</a>}
       <Link href="/species?filter=missing">Find missing species <Icon name="right" size={15} /></Link>
     </nav>}
     <section id="specimens" className="collection-section journal-collection" aria-labelledby="verified-finds">
-      <h2 className="sr-only" id="verified-finds">Your specimens</h2>
+      <h2 className="sr-only" id="verified-finds">Your creatures</h2>
       <div className="specimen-drawer" data-featured={Boolean(featured && featuredForm)}>
       {featured && featuredForm && <article className="journal-feature" data-family={featuredForm.family} data-first={featured.first} data-edition={featuredEdition}>
         <div className="journal-feature-art">
@@ -141,8 +141,8 @@ export function FieldLog() {
       </div>
       {data && data.collection.length === 0 && <div className="empty first-page">
         <span className="finder-medal"><Icon name="collection" size={31} /></span>
-        <h3>Your first specimen awaits</h3>
-        <Link href="/" className="primary">Find a creature <Icon name="right" size={16} /></Link>
+        <h3>Your first creature awaits</h3>
+        <Link href="/" className="primary">Catch your first creature <Icon name="right" size={16} /></Link>
       </div>}
       {!data && !error && <div className="empty journal-loading" role="status"><i className="sonar" aria-hidden="true" /> Opening your journal…</div>}
       {data && (page > 1 || data.more) && <div className="pagination">

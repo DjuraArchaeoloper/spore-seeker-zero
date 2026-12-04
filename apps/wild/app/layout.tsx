@@ -5,13 +5,14 @@ import "./wild.css";
 import "./game.css";
 import "./living.css";
 import "./cabinet.css";
+import "./catch.css";
 
 export const dynamic = "force-dynamic";
-export const viewport: Viewport = { themeColor: "#090e2d" };
+export const viewport: Viewport = { themeColor: "#17102c" };
 
 export const metadata: Metadata = {
   title: { default: "SPØR WILD · The Wilds", template: "%s · SPØR WILD" },
-  description: "Every token is a species. Dive into alien waters and collect the life you discover.",
+  description: "Every Solana token is a creature. Catch real species, build your collection and compete with friends. Free to play, no wallet needed.",
   applicationName: "SPØR WILD",
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, title: "SPØR WILD", statusBarStyle: "black-translucent" },

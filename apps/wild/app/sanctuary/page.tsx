@@ -13,7 +13,7 @@ export default async function SanctuaryPage() {
   const player = store.actor(sessionCookie(await cookies()), Date.now());
   const options = player ? store.collection(player.id, 19) : [];
   return <main className="wrap registry sanctuary">
-    <Link className="quiet-link back-link" href="/collection"><Icon name="left" size={16} /> My Journal</Link>
+    <Link className="quiet-link back-link" href="/collection"><Icon name="left" size={16} /> My collection</Link>
     {player ? <SanctuaryEditor initial={store.sanctuary(player.id)} options={{ collection: options.slice(0, 18), more: options.length > 18 }} handle={player.handle} />
       : <div className="empty first-page"><h1>My <em>Sanctuary</em></h1><p>Collect a specimen to make it a home.</p>
         <Link className="primary" href="/">Find a creature <Icon name="right" size={17} /></Link></div>}

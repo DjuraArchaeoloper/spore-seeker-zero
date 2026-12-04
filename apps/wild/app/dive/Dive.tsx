@@ -19,13 +19,14 @@ const empty = new Set<string>();
 
 type Spark = { x: number; y: number; time: number; hue: number; radius: number };
 
-export function Dive({ habitat, signals, captured = empty, daily = empty, weekly = empty, unavailable = false, onCapture, onRoam }: {
+export function Dive({ habitat, signals, captured = empty, daily = empty, weekly = empty, unavailable = false, beginner = false, onCapture, onRoam }: {
   habitat: Habitat;
   signals: Signal[];
   captured?: ReadonlySet<string>;
   daily?: ReadonlySet<string>;
   weekly?: ReadonlySet<string>;
   unavailable?: boolean;
+  beginner?: boolean;
   onCapture?: (mint: string) => Promise<boolean>;
   onRoam?: () => void;
 }) {
@@ -40,6 +41,8 @@ export function Dive({ habitat, signals, captured = empty, daily = empty, weekly
   const current = useRef({ captured, daily, weekly, onCapture, onRoam });
   const [canvasUnavailable, setCanvasUnavailable] = useState(false);
   const [assist, setAssist] = useState(false);
+  const beginnerMode = useRef(beginner);
+  beginnerMode.current = beginner;
   current.current = { captured, daily, weekly, onCapture, onRoam };
   const watching = !onCapture;
   const hasLife = signals.some(({ mint }) => !captured.has(mint));
@@ -277,7 +280,8 @@ export function Dive({ habitat, signals, captured = empty, daily = empty, weekly
         gesture.progress = trackCapture(gesture.progress, Math.hypot(point.x - pointer.x, point.y - pointer.y), reach, dt);
         if (gesture.progress === 1) capture(followed);
       }
-      const aim = followed ?? (!watching && pointer ? nearest(pointer.x, pointer.y, true) : undefined);
+      const aim = followed ?? (!watching && pointer ? nearest(pointer.x, pointer.y, true)
+        : beginnerMode.current ? nearest(width * .55, height * .51, false) : undefined);
       drawReticle(aim);
       if (context) {
         context.clearRect(0, 0, width, height);
@@ -421,12 +425,12 @@ export function Dive({ habitat, signals, captured = empty, daily = empty, weekly
       onPointerLeave={(event) => pointerEvent.current?.(event, "leave")}>
       <canvas ref={canvas} aria-hidden="true" data-renderer={AUTHORED_VERSION} />
       {foreground}
-      <div ref={marker} className="dive-reticle" aria-hidden="true" hidden><div ref={meter} /><i /></div>
+      <div ref={marker} className="dive-reticle" data-guided={beginner} aria-hidden="true" hidden><div ref={meter} /><i /></div>
     </div>} /></div>
     <div className="dive-controls">
       <p id="swim-controls">
         {!watching && <Icon name="track" size={17} />}
-        <strong>{watching ? "Drag to look around" : "Hold and follow"}</strong>
+        <strong>{watching ? "Drag to look around" : beginner ? "Hold a creature to catch it" : "Hold and follow"}</strong>
         {!watching && <span className="roam-hint">Drag to explore</span>}
         <span className="sr-only"> Use the left and right arrows to explore{watching ? "." : " or Enter to capture a nearby creature."}</span>
       </p>
@@ -435,7 +439,8 @@ export function Dive({ habitat, signals, captured = empty, daily = empty, weekly
         <div className="dive-compass" aria-hidden="true"><span ref={compass} /></div>
         <button className="steer" aria-label="Look right" onClick={() => controls.current?.turn(1)}><Icon name="right" size={19} /></button>
       </div>
-      {!watching && <button className="dive-help" aria-label="Capture assist" aria-expanded={assist || canvasUnavailable} onClick={() => setAssist(!assist)}><Icon name="crosshair" size={16} /> <span>Assist</span></button>}
+      {!watching && !beginner && <button className="dive-help" aria-label="Capture assist" aria-expanded={assist || canvasUnavailable} onClick={() => setAssist(!assist)}><Icon name="crosshair" size={16} /> <span>Assist</span></button>}
+      {!watching && beginner && <button className="dive-help beginner-catch" disabled={!hasLife || unavailable} onClick={() => controls.current?.closest()}><Icon name="crosshair" size={16} /> <span>Catch a creature</span></button>}
       {!watching && (assist || canvasUnavailable) && <div className="assist-buttons">
         <button className="primary" disabled={!hasLife || unavailable} onClick={() => controls.current?.closest()}>Capture nearest creature</button>
       </div>}
