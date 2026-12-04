@@ -16,8 +16,8 @@ export function Guide({ items, marked }: { items: CatalogueSpecies[]; marked: st
   if (!entry) return null;
   const { species, observation } = entry;
   return <div className="guide-book">
-    <section ref={plate} className="guide-plate" tabIndex={-1} aria-label="Selected field plate">
-      <div className="plate-caption"><span className="overline">Field plate</span>
+    <section ref={plate} className="guide-plate" data-family={morphologies[index].family} tabIndex={-1} aria-label="Selected field plate">
+      <div className="plate-caption"><span className="overline"><Icon name="crosshair" size={15} /> Specimen</span>
         {captured.has(species.mint) && <span className="plate-mark"><Icon name="check" size={15} /> In your journal</span>}
       </div>
       <div className="guide-art">
@@ -30,6 +30,7 @@ export function Guide({ items, marked }: { items: CatalogueSpecies[]; marked: st
         <div aria-live="polite">
           <p className="overline">{morphologies[index].shape} <span>·</span> {rarity(observation?.transactions24h ?? null)}{morphologies[index].iridescent ? " · Iridescent morph" : ""}</p>
           <h2 dir="auto">{species.name}</h2>
+          <p className="plate-symbol" dir="auto">{species.symbol}</p>
           <p>{morphologies[index].note}</p>
         </div>
         <Link className="secondary" href={`/species/${species.mint}`}>Read this entry <Icon name="right" size={16} /></Link>
@@ -40,10 +41,10 @@ export function Guide({ items, marked }: { items: CatalogueSpecies[]; marked: st
       </div>
     </section>
     <div className="guide-index">
-      {items.map(({ species: item }, itemIndex) => <button className="index-species" key={item.mint} aria-pressed={index === itemIndex}
+      {items.map(({ species: item }, itemIndex) => <button className="index-species" data-family={morphologies[itemIndex].family} key={item.mint} aria-pressed={index === itemIndex}
         onClick={() => {
           setIndex(itemIndex);
-          if (window.matchMedia("(max-width: 720px)").matches) {
+          if (window.matchMedia("(max-width: 760px)").matches) {
             plate.current?.focus({ preventScroll: true });
             plate.current?.scrollIntoView({ block: "start", behavior: "instant" });
           }

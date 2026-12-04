@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Footer, Topbar } from "./Shell";
 import "./wild.css";
+import "./game.css";
 
 export const metadata: Metadata = {
   title: { default: "SPØR WILD · The Wilds", template: "%s · SPØR WILD" },
-  description: "Follow a trail, meet a new species, and bring its story home.",
+  description: "Every token is a species. Dive into alien waters and collect the life you discover.",
 };
 
 export default function Layout({ children }: { children: ReactNode }) {

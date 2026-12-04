@@ -12,6 +12,10 @@ const marks = {
   external: <><path d="M13 5h6v6m0-6-9 9m6 0v5H5V8h5" /></>,
   close: <path d="m6 6 12 12M18 6 6 18" />,
   wave: <path d="M2 12h4l2-6 4 12 4-12 2 6h4" />,
+  map: <path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Zm6-2v16m6-14v16" />,
+  sound: <path d="M4 9h4l4-4v14l-4-4H4V9Zm12 0a4 4 0 0 1 0 6m2.5-8.5a7.5 7.5 0 0 1 0 11" />,
+  mute: <path d="M4 9h4l4-4v14l-4-4H4V9Zm12 1 4 4m0-4-4 4" />,
+  compass: <><circle cx="12" cy="12" r="9" /><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z" /></>,
   refresh: <><path d="M20 9a8 8 0 1 0 0 6m0-11v5h-5" /></>,
 } satisfies Record<string, ReactNode>;
 

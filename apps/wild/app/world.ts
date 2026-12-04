@@ -1,52 +1,31 @@
 import type { Habitat } from "../lib/ecosystem";
 
-export const places = {
-  shoals: {
-    title: ["Hatchery", "Shoals"],
-    story: "Along the waterline, newborn things stir in the amber light.",
-    trail: "Among the young",
-    light: "#e3f6a4",
-  },
-  reef: {
-    title: ["Fossil", "Reef"],
-    story: "Old shells cradle lives that have learned to move with the current.",
-    trail: "In the old current",
-    light: "#b8e9b2",
-  },
-  storm: {
-    title: ["Storm", "Belt"],
-    story: "Life rides the lightning where the wild currents meet.",
-    trail: "Across the storm",
-    light: "#ffc0cc",
-  },
-  deep: {
-    title: ["The Quiet", "Deep"],
-    story: "Far below the current, the smallest flicker can give a life away.",
-    trail: "Below the current",
-    light: "#bce7ff",
-  },
-} satisfies Record<Habitat, {
-  title: [string, string]; story: string; trail: string; light: string;
-}>;
+export const habitatTint = {
+  shoals: "#ecf4a8",
+  reef: "#c5f2d3",
+  storm: "#ffd0e3",
+  deep: "#bce7ff",
+} satisfies Record<Habitat, string>;
 
 export const habitatArt = (habitat: Habitat, variant?: "mobile" | "chart") =>
   `/habitats/${habitat}${variant ? "-" + variant : ""}.webp`;
 
 let audio: AudioContext | undefined;
-export function sound(cue: "approach" | "first" | "collected") {
+export function sound(cue: "approach" | "first" | "elusive" | "collected") {
   try {
     audio ??= new AudioContext();
     const context = audio;
     if (context.state === "suspended") void context.resume().catch(() => {});
     const notes = {
       approach: [196, 294],
-      first: [261.63, 329.63, 392, 523.25, 659.25],
-      collected: [392, 523.25],
+      first: [196, 293.66, 392, 493.88, 587.33, 783.99],
+      elusive: [220, 329.63, 415.30, 659.25],
+      collected: [293.66, 440, 587.33],
     }[cue];
     const now = context.currentTime;
     notes.forEach((frequency, index) => {
       const start = now + index * .105;
-      const end = start + .46;
+      const end = start + (cue === "first" ? .82 : .54);
       const oscillator = context.createOscillator();
       const gain = context.createGain();
       oscillator.type = "sine";

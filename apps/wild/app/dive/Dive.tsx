@@ -6,6 +6,7 @@ import { anatomy, sequence } from "./anatomy";
 import { CAMERA_MAX, CAMERA_MIN, clamp, habitatPosition, HORIZON, trackCapture, waters } from "./current";
 import { acquireCreature, AUTHORED_VERSION, paint, type CreatureArt } from "../../creatures/authored/artist";
 import { Icon } from "../Icons";
+import { Landscape } from "../Landscape";
 
 type Diver = {
   signal: Signal; model: ReturnType<typeof anatomy>; radius: number; x: number; y: number;
@@ -13,7 +14,7 @@ type Diver = {
 };
 type Gesture = { id: number; diver?: Diver; lastX: number; progress: number };
 type Controls = { turn: (step: number) => void; closest: () => void };
-type Spark = { x: number; y: number; time: number; hue: number };
+type Spark = { x: number; y: number; time: number; hue: number; radius: number };
 
 export function Dive({ habitat, signals, captured, daily, unavailable, onCapture, onRoam }: {
   habitat: Habitat;
@@ -131,6 +132,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
       cue!.style.width = `${span}px`;
       cue!.style.height = `${span}px`;
       cue!.dataset.tracking = String(Boolean(gesture?.diver));
+      cue!.dataset.elusive = String(target.signal.swaps !== null && target.signal.swaps < 100);
       progressRing!.style.setProperty("--bond", `${(gesture?.progress ?? 0) * 360}deg`);
     }
 
@@ -139,7 +141,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
       pending = true;
       gesture = undefined;
       const { x, y } = position(target);
-      if (!reduce.matches) sparks.push({ x, y, time, hue: target.model.hue });
+      if (!reduce.matches) sparks.push({ x, y, time, hue: target.signal.swaps !== null && target.signal.swaps < 100 ? 266 : target.model.hue, radius: target.radius });
       void current.current.onCapture(target.signal.mint).finally(() => { pending = false; });
     }
 
@@ -301,19 +303,25 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
         }
         if (!reduce.matches) for (let i = sparks.length - 1; i >= 0; i--) {
           const spark = sparks[i];
-          const elapsed = (time - spark.time) / .58;
+          const elapsed = (time - spark.time) / .76;
           if (elapsed > 1) { sparks.splice(i, 1); continue; }
-          context.globalAlpha = 1 - elapsed;
-          context.strokeStyle = water.tint;
-          context.lineWidth = 1.4;
-          context.beginPath();
-          context.arc(spark.x, spark.y, 25 + elapsed * 103, 0, Math.PI * 2);
-          context.stroke();
-          for (let ray = 0; ray < 16; ray++) {
-            const angle = ray / 16 * Math.PI * 2;
-            const spread = 31 + elapsed * (75 + ray % 3 * 12);
-            context.fillStyle = `hsl(${spark.hue + ray * 5}, 90%, 80%)`;
-            context.fillRect(spark.x + Math.cos(angle) * spread, spark.y + Math.sin(angle) * spread, 3, 3);
+          const wave = 1 - (1 - elapsed) ** 2;
+          const size = spark.radius * (.52 + wave * 1.66);
+          context.strokeStyle = `hsl(${spark.hue}, 88%, 83%)`;
+          context.lineWidth = 2 - elapsed;
+          for (let ring = 0; ring < 3; ring++) {
+            context.globalAlpha = (1 - elapsed) * (.7 - ring * .19);
+            context.beginPath();
+            context.ellipse(spark.x, spark.y, size * (1 - ring * .13), size * (1 - ring * .12), ring * .1, 0, Math.PI * 2);
+            context.stroke();
+          }
+          for (let ray = 0; ray < 23; ray++) {
+            const angle = ray * 2.39996;
+            const spread = size * (.70 + (ray % 8) * .085);
+            const point = 1 + (ray % 4) * .65;
+            context.globalAlpha = (1 - elapsed) * (.49 + (ray % 3) * .2);
+            context.fillStyle = `hsl(${spark.hue + (ray % 4) * 6}, 90%, 85%)`;
+            context.fillRect(spark.x + Math.cos(angle) * spread, spark.y + Math.sin(angle) * spread, point, point);
           }
           context.globalAlpha = 1;
         }
@@ -357,7 +365,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
   }
 
   return <>
-    <div className="dive-parallax" ref={cameraLayer} aria-hidden="true" />
+    <div className="dive-parallax" ref={cameraLayer} aria-hidden="true"><Landscape habitat={habitat} /></div>
     <div className="dive-surface" ref={stage} tabIndex={0} role="region" aria-label="Explore the habitat"
       aria-describedby="swim-controls" onKeyDown={keyboard}
       onPointerDown={(event) => pointerEvent.current?.(event, "start")}
@@ -370,7 +378,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
       <div ref={marker} className="dive-reticle" aria-hidden="true" hidden><div ref={meter} /><i /></div>
     </div>
     <div className="dive-controls">
-      <p id="swim-controls">Drag the water to explore. Hold on a creature and follow it to capture.
+      <p id="swim-controls">Drag to explore. Hold and follow a creature to capture.
         <span className="sr-only"> Use the left and right arrows to explore or Enter to capture a nearby creature.</span>
       </p>
       <div className="dive-compass" aria-hidden="true"><span ref={compass} /></div>

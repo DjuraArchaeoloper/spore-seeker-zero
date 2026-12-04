@@ -8,7 +8,7 @@ import { expedition, invitationFromLocation } from "../client";
 import { Icon } from "../Icons";
 import { Share } from "../Share";
 import { SpeciesTile } from "../Shell";
-import { Thumbnail } from "../Specimen";
+import { Portrait, Thumbnail } from "../Specimen";
 import { describe } from "../dive/anatomy";
 
 import type { Progress } from "../../lib/play";
@@ -38,7 +38,7 @@ export function FieldLog() {
         const result = await response.json() as FieldLogData;
         if (!controller.signal.aborted) setData(result);
       } catch {
-        if (!controller.signal.aborted) setError("The field log is unavailable. Try reloading this page.");
+        if (!controller.signal.aborted) setError("The journal couldn’t be opened.");
       }
     }
     void load();
@@ -76,24 +76,44 @@ export function FieldLog() {
   }
 
   const explorer = data?.explorer;
+  const latest = data?.collection[0];
+  const featured = page === 1 && latest ? latest : null;
+  const featuredForm = featured ? describe(featured.detail.species.mint) : null;
+  const newReading = featured?.detail.observation && Date.parse(featured.detail.observation.observedAt) > Date.parse(featured.collectedAt);
+  const specimens = data?.collection.slice(featured ? 1 : 0) ?? [];
   return <main className="wrap registry journal">
     <div className="page-head journal-heading">
-      <div><p className="overline">{explorer?.handle ? `@${explorer.handle}’s expedition` : "Your record of the Wilds"}</p>
+      <div><p className="overline"><Icon name="collection" size={15} /> {explorer?.handle ? `@${explorer.handle}’s expedition` : "Personal collection"}</p>
         <h1>My <em>Journal</em></h1>
-        <p>{explorer?.handle ? "The creatures you brought back, and the trails you started." : "The Wilds leave a record of what you find."}</p>
       </div>
-      <Link href="/#chart" className="primary"><Icon name="radar" size={18} /> Back to the Wilds</Link>
+      <Link href="/" className="primary"><Icon name="compass" size={18} /> Return to the Wilds</Link>
     </div>
-    {error && <p className="error" role="alert">{error}</p>}
-    <section className="collection-section" aria-labelledby="verified-finds">
+    {error && <div className="journal-error" role="alert"><span>{error}</span>
+      {!data && <button className="secondary" onClick={() => { setError(""); setAttempt((value) => value + 1); }}>Try again</button>}
+    </div>}
+    <section className="collection-section journal-collection" aria-labelledby="verified-finds">
       <div className="section-line"><h2 id="verified-finds">Your specimens</h2>
-        <Link className="quiet-link" href="/species">Browse the Field Guide <Icon name="right" size={15} /></Link>
+        {data && <p aria-live="polite">{data.progress.total} species recorded</p>}
       </div>
-      {data ? data.collection.length ? <div className="species-grid">{data.collection.map(({ detail, first, collectedAt }) =>
-        <SpeciesTile detail={detail} first={first} collectedAt={collectedAt} key={detail.species.mint} />)}</div>
-        : <div className="empty first-page"><Icon name="collection" size={37} /><h3>Your first page is waiting</h3>
-          <Link href="/" className="quiet-link">Find your first creature <Icon name="right" size={15} /></Link></div>
-        : <p className="note" role="status">Opening your journal…</p>}
+      {featured && featuredForm && <article className="journal-feature" data-family={featuredForm.family} data-first={featured.first}>
+        <div className="journal-feature-art">
+          <Portrait encounter={featuredForm} label={featured.detail.species.name + " organism"} observation={featured.detail.observation} />
+        </div>
+        <div className="journal-feature-copy">
+          <p className="overline"><Icon name={featured.first ? "brand" : "check"} size={16} /> {featured.first ? "First finder · Latest addition" : "Latest addition"}</p>
+          <h3 dir="auto">{featured.detail.species.name}</h3>
+          <p dir="auto">{featured.detail.species.symbol} · {featuredForm.shape}{newReading ? " · New reading" : ""}</p>
+          <Link className="secondary" href={`/species/${featured.detail.species.mint}`}>View specimen <Icon name="right" size={17} /></Link>
+        </div>
+      </article>}
+      {specimens.length > 0 && <div className="species-grid">{specimens.map(({ detail, first, collectedAt }) =>
+        <SpeciesTile detail={detail} first={first} collectedAt={collectedAt} key={detail.species.mint} />)}</div>}
+      {data && data.collection.length === 0 && <div className="empty first-page">
+        <span className="finder-medal"><Icon name="collection" size={31} /></span>
+        <h3>Your first specimen awaits</h3>
+        <Link href="/" className="primary">Find a creature <Icon name="right" size={16} /></Link>
+      </div>}
+      {!data && !error && <div className="empty journal-loading" role="status"><i className="sonar" aria-hidden="true" /> Opening your journal…</div>}
       {data && (page > 1 || data.more) && <div className="pagination">
         {page > 1 && <button className="secondary" onClick={() => setPage(page - 1)}>Previous page</button>}
         {data.more && <button className="secondary" onClick={() => setPage(page + 1)}>Next page</button>}

@@ -1,44 +1,63 @@
 "use client";
 
 import Link from "next/link";
+import { COINGECKO_ATTRIBUTION_URL } from "@spore/shared/habitat";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { HABITATS, HABITAT_IDS, rarity, type Habitat } from "../lib/ecosystem";
-import { achievements, MILESTONES, nextMilestone, observationNote, type Catch, type DiveSurvey, type Progress } from "../lib/play";
+import { HABITATS, HABITAT_IDS, isHabitat, rarity, type Habitat } from "../lib/ecosystem";
+import { achievements, nextMilestone, observationNote, type Catch, type DiveSurvey, type Progress } from "../lib/play";
 import { expedition, invitationFromLocation } from "./client";
+import { GameDialog } from "./GameDialog";
 import { Icon } from "./Icons";
+import { Opening } from "./Opening";
 import { Portrait } from "./Specimen";
-import { habitatArt, places, sound } from "./world";
+import { habitatArt, habitatTint, sound } from "./world";
 import { Dive } from "./dive/Dive";
 import { describe } from "./dive/anatomy";
 
 const SOUND_KEY = "spor.wild.sound";
+const ARRIVAL_KEY = "spor.wild.entered";
+const HABITAT_KEY = "spor.wild.habitat";
 const emptySignals: DiveSurvey["signals"] = [];
-const timestamp = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+const DAILY_AWARD = "Daily expedition complete";
+const date = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
-function CatchPlate({ caught, close, achievement }: { caught: Catch; close: () => void; achievement: string | null }) {
+function CatchPlate({ caught, close, awards }: { caught: Catch; close: () => void; awards: string[] }) {
   const { species, observation } = caught.detail;
   const form = useMemo(() => describe(species.mint), [species.mint]);
   const first = caught.discovery.first && caught.newDiscovery;
-  return <section className="catch-plate" aria-label="Captured species" data-first={Boolean(first)}>
-    <div className="catch-art"><Portrait encounter={form} label={species.name + " organism"} observation={observation} /></div>
-    <div className="catch-record">
-      <p className="overline"><Icon name={first ? "brand" : "check"} size={16} /> {first ? "First discovery" : caught.newCollection ? "Captured · In your journal" : "Encounter recorded"}</p>
-      <h2 dir="auto">{species.name}</h2>
-      <p className="catch-taxonomy"><span dir="auto">{species.symbol}</span> · {form.shape} {form.iridescent ? "· Iridescent morph" : ""}</p>
-      <p className="catch-fact">{observationNote(caught.discovery.habitat, observation) ?? form.note}</p>
-      {observation && <p className="catch-source">{rarity(observation.transactions24h)} signal · CoinGecko · {timestamp.format(new Date(observation.observedAt))} UTC</p>}
-      {achievement && <p className="catch-earned"><Icon name="brand" size={15} /> {achievement}</p>}
-      <div className="actions">
-        <button className="primary" onClick={close}>Keep diving <Icon name="right" size={15} /></button>
-        <Link className="quiet-link" href={`/species/${species.mint}`}>Field Guide <Icon name="right" size={13} /></Link>
+  const elusive = rarity(observation?.transactions24h ?? null) === "Elusive";
+  const fact = observationNote(caught.discovery.habitat, observation);
+  return <GameDialog title="caught-name" variant="discovery" dismiss={close}>
+    <section className="catch-plate" data-celebration={first ? "first" : elusive ? "elusive" : "capture"}>
+      <div className="catch-art">
+        <div className="catch-halo" aria-hidden="true"><i /><i /><i /></div>
+        <Portrait encounter={form} label={species.name + " organism"} observation={observation} />
       </div>
-    </div>
-    <button className="catch-close icon-button" aria-label="Close discovery" onClick={close}><Icon name="close" size={18} /></button>
-  </section>;
+      <div className="catch-record">
+        <p className="overline"><Icon name={first ? "brand" : "check"} size={19} />
+          {first ? "World first discovery" : elusive ? "Elusive encounter" : caught.newCollection ? "Added to your journal" : "Encounter recorded"}</p>
+        <h2 id="caught-name" dir="auto">{species.name}</h2>
+        <p className="catch-taxonomy"><span dir="auto">{species.symbol}</span> <span>·</span> {form.shape}{form.iridescent ? " · Iridescent morph" : ""}</p>
+        <div className="catch-observation">
+          <p>{fact ?? form.note}</p>
+          {fact && observation && <small>CoinGecko observation · {date.format(new Date(observation.observedAt))} UTC</small>}
+        </div>
+        {first && <p className="catch-earned"><Icon name="brand" size={15} /> Your first finder mark is on this species.</p>}
+        {!first && elusive && caught.newCollection && <p className="catch-earned"><Icon name="check" size={15} /> Added to your journal</p>}
+        {awards.map((award) => <p className="catch-earned" key={award}><Icon name="check" size={15} /> {award}</p>)}
+        <div className="actions">
+          <button data-dialog-primary className="primary" onClick={close}>Keep diving <Icon name="right" size={17} /></button>
+          <Link className="quiet-link" href={`/species/${species.mint}`}>Species entry <Icon name="right" size={15} /></Link>
+        </div>
+      </div>
+    </section>
+  </GameDialog>;
 }
 
-export function Wild({ initialHabitat, inviter }: { initialHabitat: Habitat; inviter?: string }) {
+export function Wild({ initialHabitat, inviter, direct }: { initialHabitat: Habitat; inviter?: string; direct: boolean }) {
   const [habitat, setHabitat] = useState(initialHabitat);
+  const [arrived, setArrived] = useState<boolean | null>(direct ? true : null);
+  const [map, setMap] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [survey, setSurvey] = useState<DiveSurvey | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -46,16 +65,22 @@ export function Wild({ initialHabitat, inviter }: { initialHabitat: Habitat; inv
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState("");
   const [caught, setCaught] = useState<Catch | null>(null);
-  const [award, setAward] = useState<string | null>(null);
+  const [awards, setAwards] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
   const [audible, setAudible] = useState(false);
   const invite = useRef<string | undefined>(undefined);
   const busy = useRef(false);
   const section = useRef<HTMLElement>(null);
+  const mapTrigger = useRef<HTMLButtonElement | null>(null);
 
-  const place = places[habitat];
   const theme = HABITATS[habitat];
   const daily = progress?.daily;
+  const dailyComplete = daily && daily.goal > 0 && daily.seen.length === daily.goal;
+  const expeditionBadge = daily && <>
+    <Icon name={dailyComplete ? "check" : "brand"} size={23} />
+    <span><strong>{dailyComplete ? "Today’s dive complete" : "Today’s dive"}</strong>
+      <small>{HABITATS[daily.habitat].name}{daily.goal > 0 && ` · ${daily.seen.length}/${daily.goal}`}</small></span>
+  </>;
   const targets = useMemo(() => new Set(
     survey?.expedition?.habitat === habitat ? survey.expedition.signals.map(({ mint }) => mint) : [],
   ), [habitat, survey?.expedition]);
@@ -67,13 +92,26 @@ export function Wild({ initialHabitat, inviter }: { initialHabitat: Habitat; inv
   const count = progress?.habitats[habitat] ?? 0;
   const next = nextMilestone(count);
   const swimming = survey?.signals.some(({ mint }) => !captured.has(mint));
+  const readyToSurvey = arrived !== null;
 
   useEffect(() => {
     invite.current = invitationFromLocation();
-    try { setAudible(localStorage.getItem(SOUND_KEY) === "on"); } catch { /* optional setting */ }
-  }, []);
+    let returning = direct;
+    try {
+      returning ||= localStorage.getItem(ARRIVAL_KEY) === "yes";
+      setAudible(localStorage.getItem(SOUND_KEY) === "on");
+      const lastHabitat = localStorage.getItem(HABITAT_KEY);
+      if (direct) {
+        localStorage.setItem(ARRIVAL_KEY, "yes");
+        localStorage.setItem(HABITAT_KEY, initialHabitat);
+      }
+      else if (returning && isHabitat(lastHabitat)) setHabitat(lastHabitat);
+    } catch { /* optional preferences */ }
+    setArrived(returning);
+  }, [direct, initialHabitat]);
 
   useEffect(() => {
+    if (!readyToSurvey) return;
     const controller = new AbortController();
     async function load() {
       try {
@@ -89,7 +127,28 @@ export function Wild({ initialHabitat, inviter }: { initialHabitat: Habitat; inv
     }
     void load();
     return () => controller.abort();
-  }, [habitat, attempt]);
+  }, [habitat, attempt, readyToSurvey]);
+
+  function enter() {
+    setArrived(true);
+    try { localStorage.setItem(ARRIVAL_KEY, "yes"); } catch { /* optional preference */ }
+    if (audible) sound("approach");
+    focusWater();
+  }
+
+  function focusWater() {
+    requestAnimationFrame(() => section.current?.querySelector<HTMLElement>(".dive-surface")?.focus({ preventScroll: true }));
+  }
+
+  function openMap(trigger: HTMLButtonElement) {
+    mapTrigger.current = trigger;
+    setMap(true);
+  }
+
+  function closeMap() {
+    setMap(false);
+    requestAnimationFrame(() => mapTrigger.current?.focus({ preventScroll: true }));
+  }
 
   function clearDive() {
     setSurvey(null);
@@ -101,15 +160,20 @@ export function Wild({ initialHabitat, inviter }: { initialHabitat: Habitat; inv
 
   function travel(nextHabitat: Habitat) {
     if (busy.current) return;
+    setMap(false);
     if (habitat !== nextHabitat) {
+      focusWater();
       clearDive();
       setHabitat(nextHabitat);
       const url = new URL(window.location.href);
       url.searchParams.set("habitat", nextHabitat);
       url.hash = "";
       window.history.replaceState(null, "", url);
+      try { localStorage.setItem(HABITAT_KEY, nextHabitat); } catch { /* optional preference */ }
+      if (audible) sound("approach");
+    } else {
+      closeMap();
     }
-    window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   function refresh() {
@@ -124,18 +188,20 @@ export function Wild({ initialHabitat, inviter }: { initialHabitat: Habitat; inv
     setPending(true);
     setError("");
     setCaught(null);
-    setAward(null);
+    setAwards([]);
     try {
       const result = await expedition<Catch>({ action: "capture", habitat, mint, invite: invite.current });
-      const earlier = progress?.habitats[habitat] ?? 0;
       const amount = result.progress.habitats[habitat];
       const earned = new Set(progress ? achievements(progress) : []);
-      const badge = achievements(result.progress).find((item) => !earned.has(item));
-      setAward(MILESTONES.some((value) => earlier < value && amount >= value) ? `${amount} species found in ${theme.name}` : badge ?? null);
+      const unlocked = achievements(result.progress).filter((item) => !earned.has(item));
+      const badge = unlocked.includes(DAILY_AWARD) ? DAILY_AWARD : unlocked[0];
+      const milestone = next !== undefined && amount >= next ? `${amount} species found in ${theme.name}` : null;
+      setAwards([milestone, badge].filter((value): value is string => Boolean(value)));
       setProgress(result.progress);
       setRemoved((history) => new Set([...history, mint]));
       setCaught(result);
-      if (audible) sound(result.discovery.first && result.newDiscovery ? "first" : "collected");
+      if (audible) sound(result.discovery.first && result.newDiscovery ? "first"
+        : rarity(result.detail.observation?.transactions24h ?? null) === "Elusive" ? "elusive" : "collected");
       return true;
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "The creature slipped away. Try again.");
@@ -148,63 +214,72 @@ export function Wild({ initialHabitat, inviter }: { initialHabitat: Habitat; inv
 
   function close() {
     setCaught(null);
-    section.current?.querySelector<HTMLElement>(".dive-surface")?.focus({ preventScroll: true });
+    focusWater();
   }
 
-  return <main className="world dive-world" data-place={habitat}
-    style={{ "--place-accent": place.light, "--dive-picture": `url(${habitatArt(habitat)})` } as CSSProperties}>
-    <section className="dive-hero" ref={section} aria-label={theme.name} onKeyDown={(event) => {
-      if (event.key === "Escape" && caught) close();
-    }}>
+  return <main className="world" data-place={habitat} data-arrival={arrived === true ? "dive" : "opening"}
+    style={{ "--place-accent": habitatTint[habitat] } as CSSProperties}>
+    {arrived === null && <p className="sr-only" role="status">Opening the Wilds…</p>}
+    {arrived === false && <Opening enter={enter} inviter={inviter} />}
+    {arrived && <section className="dive-hero" ref={section} aria-label={theme.name}>
       <Dive habitat={habitat} signals={survey?.signals ?? emptySignals} captured={captured}
-        daily={targets} unavailable={offline} onCapture={capture} onRoam={() => { setCaught(null); setError(""); }} />
+        daily={targets} unavailable={offline} onCapture={capture} onRoam={() => setError("")} />
       <div className="dive-shade" aria-hidden="true" />
       <div className="dive-heading wrap">
-        <div className="dive-place">
-          <p className="overline"><Icon name={theme.glyph} size={15} /> The Wilds</p>
-          <h1>{place.title[0]} <em>{place.title[1]}</em></h1>
-          {!caught && <p className="dive-place-story">{place.story}</p>}
-          {inviter && <Link className="companion" href={`/explorers/${inviter}`}><Icon name="brand" size={14} /> With @{inviter}’s spore</Link>}
+        <div className="dive-place" key={habitat}>
+          <p className="overline"><Icon name={theme.glyph} size={16} /> Habitat</p>
+          <h1>{theme.name}</h1>
+          {inviter && <Link className="companion" href={`/explorers/${inviter}`}>With @{inviter}’s spore</Link>}
         </div>
-        <aside className="dive-mission" aria-label="Daily expedition">
-          {daily && <button className="daily-route" disabled={pending} onClick={() => travel(daily.habitat)}>
-            <Icon name="brand" size={18} /><span><strong>Today’s dive</strong><small>{HABITATS[daily.habitat].name}
-              {daily.goal > 0 ? ` · ${daily.seen.length}/${daily.goal}` : ""}</small></span>
-          </button>}
-          <Link className="dive-count" href="/collection">{count} found here{next ? ` · Next milestone ${next}` : ""}</Link>
-        </aside>
+        {daily && (daily.habitat !== habitat
+          ? <button className="daily-route" disabled={pending} onClick={() => travel(daily.habitat)}>{expeditionBadge}</button>
+          : <div className="daily-route" data-complete={dailyComplete}>{expeditionBadge}</div>)}
       </div>
       {!swimming && !caught && <div className="water-status">
-        <p role="status">{offline ? "The current is quiet here." : survey ? "You’ve followed every trail in this part of the Wilds." : "Listening for life…"}</p>
-        {(survey || offline) && <div className="actions"><button className="secondary" onClick={refresh}><Icon name="refresh" size={16} /> Check for life</button>
-          <a className="secondary" href="#chart">Choose a habitat</a></div>}
+        {!offline && !survey && <i className="sonar" aria-hidden="true" />}
+        <p role="status">{offline ? "No recent sightings" : survey ? "You’ve followed every trail here" : "Listening for life"}</p>
+        {(survey || offline) && <div className="actions"><button className="secondary" onClick={refresh}><Icon name="refresh" size={16} /> Check again</button>
+          <button className="primary" onClick={(event) => openMap(event.currentTarget)}>Other habitats <Icon name="right" size={16} /></button></div>}
       </div>}
-      {caught && <div className="catch-inlet"><CatchPlate caught={caught} close={close} achievement={award} /></div>}
       <span className="sr-only" role="status">{pending ? "Recording your catch" : caught ? `${caught.detail.species.name} recorded in your journal` : ""}</span>
-      {error && <div className="dive-error" role="alert">{error} <button onClick={refresh}>Refresh the current</button></div>}
+      {pending && <p className="capture-pending" aria-hidden="true"><Icon name="brand" size={16} /> Recording encounter</p>}
+      {error && <div className="dive-error" role="alert">{error} <button onClick={refresh}>Check again</button></div>}
       <div className="dive-edges wrap">
-        <a href="#chart" className="dive-map"><Icon name="collection" size={16} /> World map</a>
-        <span>{survey?.status === "cached" ? "Last known sightings" : swimming ? "Live sightings" : ""}</span>
-        <button aria-pressed={audible} onClick={() => {
+        <button className="dive-map secondary" disabled={pending} onClick={(event) => openMap(event.currentTarget)}><Icon name="map" size={18} /> Habitat map</button>
+        <div className="dive-meta">
+          <Link href="/collection"><strong>{count}</strong>{next ? ` / ${next} to milestone` : " found here"}</Link>
+          {survey?.status === "cached" && <span>Last known sightings</span>}
+        </div>
+        <button className="dive-sound icon-button" aria-label="Sound" title="Sound" aria-pressed={audible} onClick={() => {
           const nextSound = !audible;
           setAudible(nextSound);
           try { localStorage.setItem(SOUND_KEY, nextSound ? "on" : "off"); } catch { /* optional setting */ }
           if (nextSound) sound("approach");
-        }}><Icon name="wave" size={16} /> Sound {audible ? "on" : "off"}</button>
+        }}><Icon name={audible ? "sound" : "mute"} size={19} /></button>
       </div>
-    </section>
-    <section className="world-chart wrap" id="chart" aria-labelledby="chart-title">
-      <div className="chart-heading"><h2 id="chart-title">World map</h2>
-        <details className="survey-details"><summary>Habitat observations</summary><p>{theme.criteria} Today’s dive follows marked specimens from a dated CoinGecko survey and resets at midnight UTC.</p></details>
+    </section>}
+    {caught && <CatchPlate caught={caught} close={close} awards={awards} />}
+    {map && <GameDialog title="chart-title" variant="chart" dismiss={closeMap}>
+      <div className="chart-heading">
+        <h2 id="chart-title">Habitat <em>map</em></h2>
       </div>
       <nav className="chart-grid" aria-label="Habitats">
         {HABITAT_IDS.map((id) => <button key={id} aria-pressed={id === habitat} disabled={pending} onClick={() => travel(id)}
-          style={{ "--chart-ink": places[id].light } as CSSProperties}>
-          <img src={habitatArt(id, "chart")} alt="" loading="lazy" draggable={false} />
-          <span className="chart-caption"><span><span className="chart-note">{progress ? `${progress.habitats[id]} found` : places[id].trail}</span>
-            <strong>{HABITATS[id].name}</strong></span><Icon name={id === habitat ? "crosshair" : "right"} size={18} /></span>
+          style={{ "--chart-ink": habitatTint[id] } as CSSProperties}>
+          <img src={habitatArt(id, "chart")} alt="" draggable={false} />
+          <span className="chart-caption">
+            <strong>{HABITATS[id].name}</strong>
+            <span className="chart-note">{HABITATS[id].summary}{progress && ` · ${progress.habitats[id]} found`}</span>
+          </span>
+          <Icon name={id === habitat ? "crosshair" : "right"} size={18} />
         </button>)}
       </nav>
-    </section>
+      <div className="chart-footer">
+        <details className="survey-details"><summary>How habitats are surveyed</summary>
+          <p>{theme.criteria} The daily expedition refreshes at midnight UTC.</p>
+        </details>
+        <a href={COINGECKO_ATTRIBUTION_URL} target="_blank" rel="noreferrer">Data by CoinGecko <Icon name="external" size={13} /></a>
+      </div>
+    </GameDialog>}
   </main>;
 }

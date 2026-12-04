@@ -11,7 +11,7 @@ export function Topbar() {
   return <header className="topbar"><div className="wrap masthead">
     <Link className="brand" href="/" aria-label="SPØR WILD home">
       <span className="brand-emblem"><Icon name="brand" size={24} /></span>
-      <span>SPØR <i /> <em>WILD</em></span>
+      <span>SPØR<span className="brand-separator"> / </span><em>WILD</em></span>
     </Link>
     <GameNav />
   </div></header>;
@@ -49,7 +49,7 @@ export function SpeciesTile({ detail, first = false, collectedAt }: {
   const { species, observation } = detail;
   const encounter = describe(species.mint);
   const hasReading = collectedAt && observation && Date.parse(observation.observedAt) > Date.parse(collectedAt);
-  return <Link className="species-tile" href={`/species/${species.mint}`}>
+  return <Link className="species-tile" data-family={encounter.family} data-first={first} href={`/species/${species.mint}`}>
     <span className="tile-art"><Thumbnail encounter={encounter} />
       {hasReading && <span className="tile-reading"><i /> New reading</span>}
     </span>

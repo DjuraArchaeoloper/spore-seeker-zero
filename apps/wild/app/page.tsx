@@ -9,5 +9,5 @@ export default async function Page({ searchParams }: {
   const habitat = isHabitat(query.habitat) ? query.habitat : "shoals";
   const inviter = typeof query.spore === "string" && /^[A-Za-z0-9_-]{32}$/.test(query.spore)
     ? getStore().inviter(query.spore) : undefined;
-  return <Wild initialHabitat={habitat} inviter={inviter} />;
+  return <Wild initialHabitat={habitat} inviter={inviter} direct={isHabitat(query.habitat)} />;
 }

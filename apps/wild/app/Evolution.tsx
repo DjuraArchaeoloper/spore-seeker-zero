@@ -53,6 +53,7 @@ export function Evolution({ detail, initial, habitat }: { detail: CatalogueSpeci
   const [checkedAt, setCheckedAt] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const replayTimer = useRef<number | undefined>(undefined);
+  const [reduceMotion, setReduceMotion] = useState(false);
   const encounter = useMemo(() => describe(species.mint), [species.mint]);
   const earlier = previous(readings);
   const latest = readings.current;
@@ -92,7 +93,13 @@ export function Evolution({ detail, initial, habitat }: { detail: CatalogueSpeci
     return () => { controller.abort(); window.clearInterval(interval); };
   }, [species.mint, attempt]);
 
-  useEffect(() => () => window.clearTimeout(replayTimer.current), []);
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReduceMotion(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => { query.removeEventListener("change", update); window.clearTimeout(replayTimer.current); };
+  }, []);
 
   function choose(era: "current" | "earlier") {
     window.clearTimeout(replayTimer.current);
@@ -134,7 +141,7 @@ export function Evolution({ detail, initial, habitat }: { detail: CatalogueSpeci
         <button aria-pressed={view === "current"} onClick={() => choose("current")}>Now</button>
       </div>
       <div className="evo-tools">
-        {earlier && <button className="secondary" onClick={replay}><Icon name="wave" size={16} /> Replay the change</button>}
+        {earlier && !reduceMotion && <button className="secondary" onClick={replay}><Icon name="wave" size={16} /> Replay the change</button>}
         <button className="icon-button" aria-label="Refresh observation" disabled={refreshing} onClick={() => setAttempt((value) => value + 1)}><Icon name="refresh" size={17} /></button>
       </div>
     </div>

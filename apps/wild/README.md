@@ -1,10 +1,10 @@
-# SPØR WILD · Into the Wild
+# SPØR WILD
 
 Explore four CoinGecko-powered Solana habitats, discover and collect living species, compare their observed expressions, and share species and expedition trails.
 
 Drag empty water to search a habitat. Press and hold a moving creature, then follow it until the capture ring closes. A catch goes straight into My Journal. With the habitat surface focused, use the arrow keys to search and Enter or Space to capture the nearest creature. Capture Assist offers equivalent buttons. Reduced motion parks the wildlife and turns off the capture burst. Sound is optional.
 
-The world map opens all four habitats. Today’s dive marks up to three species from an eligible CoinGecko survey and keeps that route fixed until midnight UTC. Previously collected species can still count toward the day’s route. My Journal shows habitat milestones, discovery achievements, and completed daily routes.
+The first visit opens on the title screen. After entering, the game remembers the last habitat in this browser. The habitat map opens over the dive. Today’s dive marks up to three species from an eligible CoinGecko survey and keeps that route fixed until midnight UTC. Previously collected species can still count toward the day’s route. My Journal shows habitat milestones, discovery achievements, and completed daily routes.
 
 ## Run locally
 
