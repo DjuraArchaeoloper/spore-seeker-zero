@@ -36,6 +36,7 @@ h1, h2, h3 { letter-spacing: -.065em; font-weight: 850; }
 .primary:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 2px 0 #ad694d; }
 .secondary { background: #342650; }
 .opening-landscape img { object-position: center; }
+.dive-parallax { background: #123b48 url('/habitats/catch-arrival.webp') center / cover no-repeat; }
 .opening-landscape::after { background: linear-gradient(90deg, #100d24a8 0, #100d2485 28%, transparent 65%), linear-gradient(0deg, #100b24b8 0, transparent 34%) !important; }
 .opening-stage { inset: -2% 1% 7% 45%; }
 .opening-creature { width: min(100%, 660px, 83svh); filter: drop-shadow(0 24px 21px #151020b8) saturate(1.2); }
@@ -96,6 +97,7 @@ h1, h2, h3 { letter-spacing: -.065em; font-weight: 850; }
   .game-nav a { min-width: 0; flex: 1; padding-inline: 5px; border-radius: 12px 12px 4px 4px; font-size: 12px; }
   .game-nav a svg { width: 17px; }
   .opening-landscape img { object-position: 55% 50%; }
+  .dive-parallax { background-image: url('/habitats/catch-arrival-mobile.webp'); }
   .opening-landscape::after { background: linear-gradient(0deg, #100b24ed 0, #100b24a6 34%, transparent 69%), linear-gradient(90deg, #100d244b, transparent) !important; }
   .opening-stage { inset: 1% -14% 37% -7%; }
   .opening-creature { width: min(110vw, 62svh); }
