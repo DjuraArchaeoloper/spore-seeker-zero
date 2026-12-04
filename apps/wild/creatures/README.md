@@ -1,17 +1,6 @@
 # Prior procedural Menagerie study
 
-The 58-species study is retained as a comparison. The active development atlas now opens the [authored anatomical pilot](authored/README.md). The instructions and measurements below describe the earlier study.
-
-Run the WILD development server from the repository root.
-
-```sh
-npm ci
-npm run dev --workspace @spore/wild
-```
-
-Open [the Creature Atlas](http://localhost:3000/creature-atlas). The atlas contains 58 real Solana mints drawn from archived CoinGecko surveys. All eight body families are represented. Select a tile for the animated specimen, its mint genome, and a comparison with the original game renderer. The eight working names from Extraordinary Life identify the same mints as the studies.
-
-**Explore with Menagerie** opens the existing game at [/?creatures=menagerie](http://localhost:3000/?creatures=menagerie). The preview persists within that browser tab through capture, Journal, Field Guide, and species pages. **Explore with original art** resets the preview. A fresh tab can also open either URL directly. Live sightings use the existing WILD data configuration and cache. Run the atlas itself without a provider key.
+The 58-species procedural study is retained as an art comparison. The development atlas and production game now use the [authored Menagerie](authored/README.md).
 
 ## Generation
 

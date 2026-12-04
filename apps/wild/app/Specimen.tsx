@@ -3,8 +3,7 @@
 import { useEffect, useRef } from "react";
 import type { HabitatObservation } from "@spore/shared/habitat";
 import type { Anatomy, Encounter } from "./dive/anatomy";
-import { sprite, swimmer } from "./dive/render";
-import { useCreatureArtist } from "./dive/preview";
+import { acquireCreature, AUTHORED_VERSION, paint, type CreatureArt } from "../creatures/authored/artist";
 
 function AnimalPlate({ profile, animate, label, observation, className }: {
   profile: Anatomy;
@@ -14,68 +13,98 @@ function AnimalPlate({ profile, animate, label, observation, className }: {
   className: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const preview = useCreatureArtist();
-  const artist = preview?.isAuthoredFamily(profile.kind) ? preview : preview === undefined ? undefined : null;
-  const activity = observation?.transactions24h ?? null;
-  const movement = observation?.priceMovement24hPct ?? null;
-  const volume = observation?.volume24hUsd ?? null;
+  const refresh = useRef<() => void>(undefined);
+  const reading = useRef(observation);
+  reading.current = observation;
   useEffect(() => {
     const element = ref.current;
     const ctx = element?.getContext("2d");
-    if (!element || !ctx || artist === undefined) return;
-    const image = artist ? null : sprite(profile);
+    if (!element || !ctx) return;
+    const tier = animate ? "portrait" : "thumbnail";
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let frame = 0;
-    let onscreen = true;
     let previous = -Infinity;
+    let ready: CreatureArt | undefined;
+    let lease: ReturnType<typeof acquireCreature> | undefined;
+    let finished = false;
+
     function draw(now: number) {
+      if (!element || !ctx || !ready) return;
       if (now - previous >= 33 || motion.matches || !animate) {
-        const center = element!.width / 2;
-        ctx!.clearRect(0, 0, center * 2, center * 2);
+        const center = element.width / 2;
+        const activity = reading.current?.transactions24h;
+        const movement = reading.current?.priceMovement24hPct;
+        const volume = reading.current?.volume24hUsd;
         const effort = activity == null ? .95 : .64 + Math.min(1.5, Math.log1p(activity) / 8);
         const flare = volume == null ? 0 : Math.min(.1, Math.log1p(volume) * .006);
         const turn = movement == null ? 0 : Math.tanh(movement / 50) * .17;
-        ctx!.save();
-        ctx!.translate(center, center);
-        ctx!.rotate(turn);
+        ctx.clearRect(0, 0, element.width, element.height);
+        ctx.save();
+        ctx.translate(center, center);
+        ctx.rotate(turn);
         const seconds = animate && !motion.matches ? now * .001 : 0;
-        const radius = center * ((animate ? .87 : .95) + flare);
-        if (artist) {
-          if (animate) artist.paint(ctx!, profile, [0, 0], radius, -1, seconds, 1, effort, "portrait");
-          else ctx!.drawImage(artist.still(profile), -center, -center, center * 2, center * 2);
-        } else if (image) {
-          swimmer(ctx!, profile, image, [0, 0], radius, 1, seconds, 1, effort);
-        }
-        ctx!.restore();
+        const radius = center * ((animate ? .87 : .82) + flare);
+        paint(ctx, ready, [0, 0], radius, ready.family === "shell" ? 1 : -1, seconds, 1, effort, tier);
+        ctx.restore();
         previous = now;
+        element.dataset.art = "ready";
       }
-      frame = animate && onscreen && !motion.matches ? requestAnimationFrame(draw) : 0;
+      frame = animate && !motion.matches ? requestAnimationFrame(draw) : 0;
     }
+
     function restart() {
       cancelAnimationFrame(frame);
+      previous = -Infinity;
       draw(performance.now());
     }
-    const observer = animate ? new IntersectionObserver(([entry]) => {
-      onscreen = entry.isIntersecting;
-      if (onscreen && !frame) restart();
-      else if (!onscreen) { cancelAnimationFrame(frame); frame = 0; }
-    }) : null;
-    observer?.observe(element);
-    motion.addEventListener("change", restart);
-    restart();
-    return () => { cancelAnimationFrame(frame); observer?.disconnect(); motion.removeEventListener("change", restart); };
-  }, [artist, profile, animate, activity, movement, volume]);
 
-  return <canvas ref={ref} data-renderer={artist === undefined ? "pending" : artist?.AUTHORED_VERSION} className={className} width={animate ? 360 : 160} height={animate ? 360 : 160}
+    function stop() {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      ready = undefined;
+      lease?.release();
+      lease = undefined;
+    }
+
+    refresh.current = restart;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) {
+        stop();
+        return;
+      }
+      if (lease || finished) return;
+      const current = acquireCreature(profile, tier);
+      lease = current;
+      void current.ready.then((art) => {
+        if (lease !== current) return;
+        ready = art;
+        restart();
+        if (!animate) {
+          finished = true;
+          stop();
+          observer.disconnect();
+        }
+      }).catch(() => {
+        if (lease === current) stop();
+      });
+    }, { rootMargin: "144px" });
+    observer.observe(element);
+    motion.addEventListener("change", restart);
+    return () => { refresh.current = undefined; stop(); observer.disconnect(); motion.removeEventListener("change", restart); };
+  }, [profile, animate]);
+  useEffect(() => refresh.current?.(), [observation?.transactions24h, observation?.priceMovement24hPct, observation?.volume24hUsd]);
+
+  return <canvas ref={ref} data-renderer={AUTHORED_VERSION} className={className} width={animate ? 360 : 160} height={animate ? 360 : 160}
     role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} />;
 }
 
 export function Portrait({ encounter, label, observation = null }: {
   encounter: Encounter; label: string; observation?: HabitatObservation | null;
 }) {
-  return <AnimalPlate className="living-creature" profile={encounter.model} label={label} observation={observation} animate />;
+  return <AnimalPlate key={encounter.model.genome} className="living-creature" profile={encounter.model} label={label}
+    observation={observation} animate />;
 }
 
 export function Thumbnail({ encounter }: { encounter: Encounter }) {
-  return <AnimalPlate className="thumbnail" profile={encounter.model} observation={null} animate={false} />;
+  return <AnimalPlate key={encounter.model.genome} className="thumbnail" profile={encounter.model} observation={null} animate={false} />;
 }

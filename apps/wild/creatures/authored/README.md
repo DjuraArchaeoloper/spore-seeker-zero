@@ -1,41 +1,39 @@
-# Authored Menagerie pilot
+# Authored Menagerie v2
 
-Run `npm ci` and `npm run dev --workspace @spore/wild` from the repository root. Open [the Creature Atlas](http://localhost:3000/creature-atlas). Compare an approved Extraordinary Life plate with the earlier generated renderer and the new assembly in the same stage. Choose **Explore with Menagerie** to see the pilot in the existing game. The tab retains this selection through exploration, capture, Journal, and species pages. Choose **Explore with original art** to return to the default game renderer.
+The game uses this renderer for every token. The development [Creature Atlas](http://localhost:3000/creature-atlas) shows 48 representative Solana mints, six per family, with the approved concepts and earlier generated art available for comparison. It runs without a CoinGecko key. Start it from the repository root with `npm ci` and `npm run dev --workspace @spore/wild`.
 
-## Art correction
+| Family | Authored anatomy and motion |
+| --- | --- |
+| Veil medusa | Six sculpted bells combine collars and layered tissue ribbons. Anchored slices bend with delayed motion. |
+| Lantern swimmer | Six heads run independently hinged fins and tails with hanging lures. |
+| Glass walker | Six distinct shells walk on two interchangeable hip and knee sets. Feelers respond separately. |
+| Sail ray | Six masks range from a narrow copper keel to a spiked amethyst crown. Paired fins fold over the root while the trailing leaf bends. |
+| Ribbon colony | Six heads attach through ring sockets to interchangeable amber, opal, blue and garnet chambers. Curved chains turn progressively from head to tail. |
+| Spiral crawler | Six shells cradle either of two mantle designs. Four authored arms curl from the mantle lip with different phases. |
+| Crown polyp | Six fleshy hubs extend wet, sculpted petals and sensory tufts around a pulsing ring. |
+| Twin-tail glider | Six narrow keels carry individually moving translucent sails and one of two forked streamers. |
 
-The approved plates carry detail inside a readable silhouette. Grin's teeth sit under a sculpted, alert brow. Lanternveil has layered, lit volume in its bell. Kestrel's ivory shielding and glazed joints look like different tissues of one animal. The prior 58-species atlas preserved broad categories, but its relief shapes repeated silhouettes and produced flatter junctions, simpler eyes, and shallow surface detail. The three matched-mint comparisons are available in the atlas.
+The 36 approved pilot cutouts are preserved byte-for-byte at their full resolution. The five new families add 30 bodies and 30 reusable appendages or organ groups. The existing genome and family still come from the canonical mint. The genome picks a deterministic core slot and drives reach, span, secondary anatomy, and motion. New mints assemble from the same library. The renderer does not write discovery, observation, or collection records.
 
-This pilot keeps the finish in the source art. It uses image-generated, art-directed raster cutouts that were reviewed, cropped, and rigged as separate anatomical pieces. The inventory has 18 authored cores and 18 reusable parts. Each family has six representative Solana mints from archived CoinGecko surveys. The approved plate and first specimen of each family share a mint.
+## Cutout pipeline
 
-| Family | Core variation | Reusable anatomy and movement |
-| --- | --- | --- |
-| Veil medusa | Scalloped rose, narrow amber, flattened sapphire, mineral crown, violet crescent, layered coral | Four tissue ribbons and two collars. Anchored strips bend along the length with delayed motion. |
-| Lantern swimmer | Cobalt tusk, porcelain armor, long reptilian jaw, garnet wedge, pebbled puffer, skeletal seahorse | Two fins, two tails, and two lures pivot independently at authored sockets. |
-| Glass walker | Porcelain and lacquer, indigo crest, jade visor, spiral carapace, dark spines, long porous shield | Two upper limb sets, two distal claw sets, and two feelers. Each leg uses a hip and knee with alternating phases. |
+The art was generated as reviewed transparent raster sheets and assembled into 2D rigs. To recreate the WebP inventory, use Pillow and run `python3 apps/wild/creatures/authored/pack_parts.py /path/to/reviewed-sheets`. The original nine pilot sheets use a 2×2 layout. The ten newer sheets use 3×2, with three torso cores across the top and three reusable parts across the bottom. File names and cell assignments are in the packer. The production public assets are content-addressed.
 
-The existing mint genome selects the core slot and modulates the rig's proportions, tempo, and articulation. Guide positions, core finish, and reusable secondary anatomy are authored. Other mints in a pilot family can share cores and assemble their own motion and proportions. Five body families continue using the existing game renderer in the preview. The cutouts are view-specific and projected in 2D. Material lighting comes from the art.
+Each component ships a compact version for exploration and Journal tiles and a full version for portraits. Compact cores cap the long edge at 240 px. Compact appendages cap it at 184 px. The browser fetches the pieces on each creature's plan, loads nearby creatures first, and limits concurrent requests and decodes to six. A shared cache deduplicates requests, retains active cutouts, and trims idle RGBA textures to a 16 MiB budget. Journal tiles draw once and release their cutouts. Offscreen portraits suspend animation and release their cutouts. Authored creatures appear after their complete set is ready. The world and camera can move while art loads. On narrow screens, sustained frame pressure selects a 1× backing canvas and fewer tissue-bend slices for the rest of that dive. Body layers and capture timing stay the same.
 
-## Asset workflow
+The packaged inventory is 1.40 MB for all compact cutouts and 5.67 MB for all full cutouts. Habitat requests use a subset. Full portrait assets are requested separately as needed. Live rigs are view-specific, use baked material lighting, and share the same modular artwork beyond the 48 gallery examples.
 
-Keep the three cores in the first three cells of each square-quartered transparent sheet. The fourth cell holds a detachable accessory. Dedicated part sheets hold four separate cutouts. The authored positions in `artist.ts` are fractions of the trimmed texture or offsets in a normalized rig. Check the clear alpha gutter, socket orientation, attachment point, and neutral pose before tuning motion.
+## Release verification
 
-With Pillow installed, run `python3 apps/wild/creatures/authored/pack_parts.py /path/to/reviewed-sheets`. The nine files use the names in `SHEETS`. The packer trims alpha, adds a sampling margin, compresses WebP textures and rewrites the static import manifest. The versioned pack lives with the development code.
+Tested the production build in Chromium 156 with a 1440 × 940 desktop viewport and a 390 × 844 touch viewport at DPR 2. Each habitat used a local test copy of real archived Solana observations. Each was populated with all eight families. Storm Belt had two extra creatures from the fixture's preserved daily expedition. The browser swept the camera across each habitat and loaded all 24–26 creatures before taking a 3.5-second warm frame sample. It never painted a legacy creature stamp.
 
-## Renderer continuity
+| Habitat | Candidates | Desktop FPS | Mobile FPS | Mobile at 4× CPU FPS | Mobile at 4× CPU p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fossil Reef | 24 | 59.7 | 59.4 | 59.7 | 16.7 ms |
+| Hatchery Shoals | 24 | 59.1 | 60.0 | 53.2 | 33.4 ms |
+| Storm Belt | 26 | 60.0 | 60.0 | 58.3 | 16.8 ms |
+| The Quiet Deep | 24 | 59.7 | 59.4 | 51.8 | 33.4 ms |
 
-The browser tab makes a single renderer decision. It waits for all cutouts to decode before publishing the authored renderer and reuses that ready snapshot on later routes. Exploration can still move the camera during a cold load. Renderer readiness updates the canvas density inside the active dive loop, keeping the camera and capture state. The Journal and species portrait draw their first frame from the selected renderer. The new assets and renderer are excluded from production builds.
+A separate cold Fossil Reef run used a disabled browser cache, 4× CPU throttling, 120 ms network latency, and 1.6 Mb/s download. The first creature appeared in 4.0 seconds from navigation. All 16 creatures in the initial view were ready at 7.2 seconds. The browser requested 54 compact WebPs and transferred 664 kB of encoded cutouts. The cold run peaked at 5.7 MiB of decoded cutouts. Across the warm sweeps, the largest recorded peak was 8.1 MiB. Those figures estimate texture pixels from decoded dimensions and exclude Canvas backing stores and browser overhead.
 
-## Browser checks and measurements
-
-Four-second samples after warm-up used the same nine-candidate Fossil Reef survey in headless Chromium 156. Three species belonged to the pilot families. The same in-game visibility culling applied to both renderers. Desktop used a 1440 × 940 viewport at DPR 1. Mobile emulation used 390 × 844 at DPR 2. The pilot capped that mobile canvas at 1.35 DPR, compared with 1.55 for the original game renderer.
-
-| Test | Original game FPS | Authored pilot FPS | Original p95 frame interval | Authored p95 frame interval |
-| --- | ---: | ---: | ---: | ---: |
-| Desktop | 60.0 | 60.0 | 16.7 ms | 16.7 ms |
-| Mobile emulation | 60.0 | 60.0 | 16.8 ms | 16.7 ms |
-| Mobile emulation at 4× CPU throttling | 58.8 | 59.8 | 16.7 ms | 16.7 ms |
-
-The 36 cutouts total 2.50 MB compressed and about 31 MB of source RGBA pixels once decoded. The measurements describe warm gameplay with the three-family pilot. They do not cover a full authored biome or physical phones.
-
-Browser testing used a separate copy of archived CoinGecko data. It checked all 18 distinct atlas specimens, delayed a cold cutout request during exploration, then captured Kestrel by mouse and touch. Drawing instrumentation found no legacy sprite in the supported capture, Journal, or species portrait during the transitions. The species page replayed two observations for the same mint. The camera retained its position when the pack became ready.
+The old renderer-selection query is ignored in production. The atlas remains a development route. Manual-input browser tests followed a moving creature with mouse and touch, confirmed its Journal entry after reload, and opened the authored species portrait. Performance is measured on a Cloud browser with mobile emulation. Physical phones and other browser engines remain unmeasured.

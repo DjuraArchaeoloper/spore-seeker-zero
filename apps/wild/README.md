@@ -29,6 +29,8 @@ npm run build --workspace @spore/wild
 npm run start --workspace @spore/wild
 ```
 
+Open [the Creature Atlas](http://localhost:3000/creature-atlas) in development for the 48 reference species and their poses. The authored renderer is the default in the game.
+
 The WILD-only SQLite database defaults to `apps/wild/data/wild.sqlite`. Set `WILD_DB_PATH` to an absolute path on a persistent local volume to keep it elsewhere. Keep the database private and use a SQLite-aware backup for the WAL database. When serving WILD through a reverse proxy, set `WILD_PUBLIC_ORIGIN` to the HTTPS origin with no trailing slash so mutation-origin checks, secure cookies, and public sharing previews use the correct address. Local HTTP is supported on loopback.
 
 ## Ecosystem rules
@@ -37,7 +39,7 @@ The WILD-only SQLite database defaults to `apps/wild/data/wild.sqlite`. Set `WIL
 - A canonical Solana mint indexes one registry entry. Its genome uses the same version-one derivation as First Contact. The registry pins the first observed eligible pool for that mint so later comparisons use a consistent source.
 - Rarity describes the most recent 24-hour swap count in the pinned pool. Below 100 is Elusive, 100–999 is Uncommon, and at least 1,000 is Common. Missing counts are Unclassified.
 - A successful capture writes the discovery, any first claim, the journal entry, and expedition progress in one transaction. Guests can name their expedition and keep the same discoveries, collection, and lineage. First Contact browser records remain a separate local archive.
-- The WILD-only `wild-pelagic-v1` renderer interprets the existing genome as eight canvas-drawn anatomical plans. Iridescence is a deterministic visual morph. Neither the renderer nor the morph changes the mint, modifies SPØR NFT art, or measures market quality.
+- The WILD-only [authored Menagerie](creatures/authored/README.md) assembles cutouts into eight anatomical families from the existing mint genome. The art is independent of NFT artwork and market quality.
 - Public profile and species links show verified records. An invited guest who captures a species adds that actual discovery to the inviter’s public trail. Handles and named field logs are public. The account uses a handle and passphrase, without an email address.
 - Living expression combines the latest observed pool metrics with an earlier archived reading or a complete historical 24-hour window of hourly OHLCV bars. Motion, color, and glow respond to the readings while genetics stay fixed. When data is missing, the app keeps the last recorded observation where available and labels gaps explicitly.
 

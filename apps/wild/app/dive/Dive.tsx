@@ -4,11 +4,13 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import type { Habitat, Signal } from "../../lib/ecosystem";
 import { anatomy, sequence } from "./anatomy";
 import { CAMERA_MAX, CAMERA_MIN, clamp, habitatPosition, HORIZON, trackCapture, waters } from "./current";
-import { sprite, swimmer } from "./render";
-import { useCreatureArtist } from "./preview";
+import { acquireCreature, AUTHORED_VERSION, paint, type CreatureArt } from "../../creatures/authored/artist";
 import { Icon } from "../Icons";
 
-type Diver = { signal: Signal; model: ReturnType<typeof anatomy>; radius: number; x: number; y: number; heading: number; effort: number; index: number };
+type Diver = {
+  signal: Signal; model: ReturnType<typeof anatomy>; radius: number; x: number; y: number;
+  heading: number; effort: number; index: number; art?: CreatureArt; release?: () => void;
+};
 type Gesture = { id: number; diver?: Diver; lastX: number; progress: number };
 type Controls = { turn: (step: number) => void; closest: () => void };
 type Spark = { x: number; y: number; time: number; hue: number };
@@ -22,9 +24,6 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
   onCapture: (mint: string) => Promise<boolean>;
   onRoam: () => void;
 }) {
-  const artist = useCreatureArtist();
-  const activeArtist = useRef(artist);
-  activeArtist.current = artist;
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const cameraLayer = useRef<HTMLDivElement>(null);
@@ -52,7 +51,10 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
     const creatures: Diver[] = signals.map((signal, index) => ({
       signal, index, model: anatomy(signal.mint), radius: 0, x: 0, y: 0, heading: 1, effort: 1,
     }));
-    if (activeArtist.current === null) for (const creature of creatures) sprite(creature.model);
+    let disposed = false;
+    surface.dataset.creaturesLoaded = "0/" + creatures.length;
+    surface.dataset.creaturesDrawn = "0/0";
+    surface.dataset.renderQuality = "field";
 
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
     const water = waters[habitat];
@@ -74,16 +76,22 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
     let gesture: Gesture | undefined;
     let pointer: { x: number; y: number } | undefined;
 
-    let renderedWith = activeArtist.current;
+    let lastReadiness = "";
+    let loadedCount = 0;
+    let lastWarm = -Infinity;
+    let narrow = false;
+    let economy = false;
+    let rollingFrame = 16.7;
+    let budgetSamples = 0;
     const resize = () => {
       const rect = field.getBoundingClientRect();
       width = Math.max(1, rect.width);
       height = Math.max(1, rect.height);
-      const density = Math.min(activeArtist.current && width < 620 ? 1.35 : 1.55, window.devicePixelRatio || 1);
+      narrow = width < 620;
+      const density = Math.min(narrow ? (economy ? 1 : 1.35) : 1.55, window.devicePixelRatio || 1);
       surface.width = Math.round(width * density);
       surface.height = Math.round(height * density);
       context?.setTransform(density, 0, 0, density, 0, 0);
-      renderedWith = activeArtist.current;
       lastParallax = -1;
     };
     resize();
@@ -105,7 +113,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
         const point = position(creature);
         const distance = Math.hypot(point.x - x, point.y - y);
         if (point.x < -20 || point.x > width + 20) continue;
-        if (inReach && distance > creature.radius * .72 + 18) continue;
+        if (inReach && (!creature.art || distance > creature.radius * .72 + 18)) continue;
         if (distance < best) { best = distance; choice = creature; }
       }
       return choice;
@@ -179,9 +187,19 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
     pointerEvent.current = onPointer;
 
     function frame(timestamp: number) {
-      if (activeArtist.current !== renderedWith) resize();
-      const dt = previous ? clamp((timestamp - previous) / 1000, 0, .055) : 0;
+      const frameMs = previous ? timestamp - previous : 0;
+      const dt = clamp(frameMs / 1000, 0, .055);
       previous = timestamp;
+      // Evaluate once the startup cutouts have given the animation loop meaningful work.
+      // Keep the chosen tier for the dive to avoid repeated canvas resizes.
+      if (narrow && !economy && loadedCount >= 6 && frameMs > 0 && frameMs < 80) {
+        rollingFrame = rollingFrame * .86 + frameMs * .14;
+        if (++budgetSamples >= 24 && rollingFrame > 21) {
+          economy = true;
+          surface!.dataset.renderQuality = "economy";
+          resize();
+        }
+      }
       if (!reduce.matches) time += dt;
       const motionScale = reduce.matches ? 1 : 1 - Math.exp(-dt * 12);
       camera += (targetCamera - camera) * motionScale;
@@ -194,6 +212,28 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
         Object.assign(creature, habitatPosition(habitat, creature.model, creature.signal, creature.index, time, reduce.matches));
         const depth = creature.index === 0 ? 1.13 : .69 + (creature.index % 7) * .052;
         creature.radius = Math.min(131, Math.max(width < 620 ? 67 : 80, Math.min(width, height) * .185)) * creature.model.size * depth;
+      }
+      if (context && timestamp - lastWarm >= 100) {
+        lastWarm = timestamp;
+        const candidates = visible().filter((creature) => {
+          if (creature.release) return false;
+          const x = position(creature).x;
+          const margin = width * .24 + creature.radius;
+          return x >= -margin && x <= width + margin;
+        });
+        candidates.sort((a, b) => Math.abs(position(a).x - width / 2) - Math.abs(position(b).x - width / 2));
+        for (const creature of candidates) {
+          const lease = acquireCreature(creature.model, "field");
+          creature.release = lease.release;
+          void lease.ready.then((art) => {
+            if (disposed) return;
+            creature.art = art;
+            surface!.dataset.creaturesLoaded = ++loadedCount + "/" + creatures.length;
+          }).catch(() => {
+            lease.release();
+            if (!disposed) setCanvasUnavailable(true);
+          });
+        }
       }
       const followed = gesture?.diver;
       if (followed && pointer && gesture && !pending) {
@@ -226,9 +266,14 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
           context.fillRect(pointer.x - water.lens, pointer.y - water.lens, water.lens * 2, water.lens * 2);
         }
         const living = visible().sort((a, b) => a.radius - b.radius);
+        let nearby = 0;
+        let drawn = 0;
         for (const creature of living) {
           const point = position(creature);
           if (point.x < -creature.radius || point.x > width + creature.radius) continue;
+          nearby++;
+          if (!creature.art) continue;
+          drawn++;
           const distance = pointer ? Math.hypot(point.x - pointer.x, point.y - pointer.y) : width;
           const lit = clamp(1 - distance / water.lens);
           const anchored = creature.index === 0 || current.current.daily.has(creature.signal.mint);
@@ -246,13 +291,13 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
             context.closePath();
             context.fill();
           }
-          if (renderedWith?.isAuthoredFamily(creature.model.kind)) {
-            renderedWith.paint(context, creature.model, [point.x, point.y], creature.radius, creature.heading, time, visibility,
-              creature.effort, creature.radius < 53 ? "thumbnail" : "field", reduce.matches);
-          } else if (renderedWith !== undefined) {
-            swimmer(context, creature.model, sprite(creature.model), [point.x, point.y], creature.radius,
-              creature.heading, time, visibility, creature.effort);
-          }
+          paint(context, creature.art, [point.x, point.y], creature.radius, creature.heading, time, visibility,
+            creature.effort, narrow && economy ? "economy" : creature.radius < 53 ? "thumbnail" : "field", reduce.matches);
+        }
+        const readiness = drawn + "/" + nearby;
+        if (lastReadiness !== readiness) {
+          lastReadiness = readiness;
+          surface!.dataset.creaturesDrawn = readiness;
         }
         if (!reduce.matches) for (let i = sparks.length - 1; i >= 0; i--) {
           const spark = sparks[i];
@@ -289,6 +334,8 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
     intersection.observe(field);
     animation = window.requestAnimationFrame(frame);
     return () => {
+      disposed = true;
+      for (const creature of creatures) creature.release?.();
       observer.disconnect();
       intersection.disconnect();
       window.cancelAnimationFrame(animation);
@@ -319,7 +366,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
       onPointerCancel={(event) => pointerEvent.current?.(event, "end")}
       onLostPointerCapture={(event) => pointerEvent.current?.(event, "end")}
       onPointerLeave={(event) => pointerEvent.current?.(event, "leave")}>
-      <canvas ref={canvas} aria-hidden="true" data-renderer={artist === undefined ? "pending" : artist?.AUTHORED_VERSION} />
+      <canvas ref={canvas} aria-hidden="true" data-renderer={AUTHORED_VERSION} />
       <div ref={marker} className="dive-reticle" aria-hidden="true" hidden><div ref={meter} /><i /></div>
     </div>
     <div className="dive-controls">
