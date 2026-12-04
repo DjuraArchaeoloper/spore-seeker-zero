@@ -8,6 +8,7 @@ const marks = {
   forward: <path d="M3 12h16m-7-7 7 7-7 7" />,
   radar: <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.3" /><path d="m12 12 6-6" /><circle cx="12" cy="12" r=".7" fill="currentColor" /></>,
   collection: <><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5" /></>,
+  track: <><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" /><path d="m12 7 1.4 3.6L17 12l-3.6 1.4L12 17l-1.4-3.6L7 12l3.6-1.4z" /></>,
   crosshair: <><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3m-8 0H5a2 2 0 0 1-2-2v-3m9-8v8m-4-4h8" /></>,
   left: <path d="m14 6-6 6 6 6" />,
   right: <path d="m10 6 6 6-6 6" />,

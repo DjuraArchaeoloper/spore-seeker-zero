@@ -1,0 +1,201 @@
+/* WILD's registration mark repeats at the edge of a printed specimen. */
+:root { --cut: 10px; }
+.masthead { min-height: 70px; }
+.topbar .brand { gap: 8px; }
+.topbar .brand .spore-seal { color: var(--action); }
+.game-nav { gap: 3px; }
+.game-nav a { min-height: 47px; padding: 5px clamp(7px, 1.1vw, 15px); }
+.game-nav a[aria-current="page"] { background: #182651bd; color: var(--paper); }
+.game-nav a[aria-current="page"] svg { color: var(--action); }
+.game-nav a[aria-current="page"]::after {
+  inset: auto auto 0 0;
+  width: 19px;
+  height: 3px;
+  background: var(--action);
+  clip-path: polygon(0 0, 100% 0, 81% 100%, 0 100%);
+}
+.primary { position: relative; padding-right: 20px; }
+.primary::after {
+  content: ""; pointer-events: none; position: absolute; bottom: 0; right: 0; width: 12px; height: 12px;
+  background: currentColor; clip-path: polygon(100% 0, 100% 100%, 0 100%); opacity: .24;
+}
+.specimen-code { display: inline-flex; align-items: center; color: var(--muted); gap: 5px; font: 650 11px/1.1 var(--ui); font-variant-numeric: tabular-nums; letter-spacing: .055em; white-space: nowrap; }
+.specimen-code::before { content: ""; width: 12px; height: 8px; background: repeating-linear-gradient(105deg, currentColor 0 1px, transparent 1px 3px); opacity: .66; }
+
+.sleeve-aperture {
+  --aperture-ink: #b8cbff;
+  position: absolute; z-index: 0; inset: 13% 15%; color: var(--aperture-ink); opacity: .49; pointer-events: none;
+  background:
+    linear-gradient(currentColor,currentColor) left top / 27px 1px,
+    linear-gradient(currentColor,currentColor) left top / 1px 27px,
+    linear-gradient(currentColor,currentColor) right top / 27px 1px,
+    linear-gradient(currentColor,currentColor) right top / 1px 27px,
+    linear-gradient(currentColor,currentColor) left bottom / 27px 1px,
+    linear-gradient(currentColor,currentColor) left bottom / 1px 27px,
+    linear-gradient(currentColor,currentColor) right bottom / 27px 1px,
+    linear-gradient(currentColor,currentColor) right bottom / 1px 27px;
+  background-repeat: no-repeat;
+}
+.edition-mark {
+  --label: #b4c5ff; --label-ink: #151834;
+  position: relative; min-height: 26px; display: inline-flex; align-items: center; gap: 5px; width: fit-content;
+  padding: 3px 13px 3px 6px; margin: 0; background: var(--label); color: var(--label-ink);
+  font: 750 12px/1.18 var(--ui); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%);
+}
+.edition-mark[data-edition="first"] { --label: var(--action); }
+.edition-mark[data-edition="elusive"] { --label: var(--pearl); }
+.edition-mark[data-edition="standard"] { --label: #a6baf2; }
+.edition-mark svg { flex: none; }
+
+.guide.registry, .journal.registry { padding-top: clamp(19px, 3.5vw, 48px); }
+.cabinet-title h1 { font-size: clamp(43px, 6.3vw, 85px); letter-spacing: -.062em; }
+.guide-heading, .journal-heading { margin-bottom: 13px; align-items: end; }
+.cabinet-title .cabinet-count { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--muted); font-size: 13px; }
+.cabinet-count b, .cabinet-count svg { color: var(--action); }
+.cabinet-title .guide-progress { margin: 11px 0 0; gap: 6px; max-width: min(100%, 254px); font-size: 13px; }
+.guide-progress progress { height: 5px; }
+.guide-search { border-inline-start: 3px solid #829cf9; }
+.guide-modes, .journal-index {
+  border: 0; border-bottom: 1px solid var(--edge); padding: 0; gap: 2px;
+  width: 100%; margin-bottom: 11px; background: none;
+}
+.guide-modes a, .journal-index a { min-height: 44px; padding: 4px 10px; font-size: 13px; }
+.guide-modes a[aria-current="page"], .journal-index a:first-child { background: #182551; }
+.guide-modes a[aria-current="page"] { box-shadow: inset 0 -2px var(--action); }
+.journal-index a:last-child { color: var(--action); }
+
+.guide-book { gap: 9px; }
+.guide-plate, .guide-cabinet, .specimen-drawer:not(:empty) {
+  background: #111a3b; border: 1px solid #718cc586; box-shadow: inset 0 1px #d2ddff4a, 0 6px #060a20;
+}
+.guide-plate { border-inline-start: 5px solid #6884e7; padding: 9px; }
+.guide-art {
+  min-width: 0; height: clamp(218px, 24vw, 344px); border: 1px solid #8aa4e68c;
+  background: radial-gradient(ellipse at 47% 39%, #243983, #111a45 74%);
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+}
+.guide-art .sleeve-aperture { inset: 14% 19%; }
+.guide-creature { width: min(78%, 412px); }
+.plate-notes { padding: 12px 3px 4px; background: transparent; border: 0; gap: 8px; }
+.plate-notes .plate-mark { position: static; padding: 0; margin: 0; background: none; font-size: 12px; line-height: 1.2; }
+.plate-notes h2 { font-size: clamp(30px, 4.25vw, 62px); }
+.plate-notes .plate-symbol { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 5px; }
+.plate-notes .overline { margin-top: 4px; }
+.plate-notes .actions { gap: 4px 8px; }
+.plate-notes .primary, .plate-notes .secondary { min-height: 44px; padding-inline: 10px; }
+.plate-nav { top: 25px; left: 18px; right: 19px; }
+.plate-nav button { border-color: #889bc6a1; }
+.plate-nav button:focus-visible { outline-offset: -3px; }
+.guide-position { position: absolute; top: 0; margin-inline: auto; inset-inline: 51px; width: fit-content; padding: 5px 8px; background: var(--night); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.guide-cabinet-heading { display: flex; align-items: center; gap: 7px; padding: 10px 11px 9px; border-bottom: 1px solid var(--edge); color: var(--paper); }
+.guide-cabinet-heading h2 { font: 750 15px/1.15 var(--ui); letter-spacing: -.02em; }
+.guide-cabinet-heading > svg { color: #b4c5ff; }
+.guide-cabinet-heading > span { margin-left: auto; font-size: 12px; color: var(--muted); }
+.guide-index { gap: 1px; padding: 7px; border: 0; background: #0a1029; scrollbar-width: thin; max-height: clamp(360px, 38vw, 535px); }
+.index-species { position: relative; min-height: 104px; padding: 1px 4px 7px; background: radial-gradient(ellipse at 51% 30%, color-mix(in srgb, var(--plinth) 24%, #243566), #121e42 82%); border: 1px solid #1f305b; }
+.index-species::after { content: ""; position: absolute; inset: 0 0 auto auto; width: 13px; height: 13px; background: #405580; clip-path: polygon(100% 0, 100% 100%, 0 0); }
+.index-species[aria-pressed="true"]::after { background: var(--action); }
+.index-species .thumbnail { width: 95%; max-width: 114px; }
+.index-species > span { font-size: 12px; line-height: 1.2; }
+.index-species[data-recorded="false"] .thumbnail { opacity: .69; }
+.index-species > svg { z-index: 1; right: auto; left: 5px; top: 5px; }
+
+.specimen-drawer:not(:empty) { gap: 5px; padding: 8px; }
+.specimen-drawer[data-featured="true"]:has(.species-grid) { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+.journal-feature { min-height: clamp(302px, 32vw, 432px); border: 1px solid #a5bbf696; border-inline-start: 6px solid #7389d6; border-bottom: 1px solid #a5bbf696; }
+.journal-feature[data-first="true"] { border-bottom-color: #a5bbf696; border-inline-start-color: var(--action); }
+.journal-feature[data-edition="elusive"] { border-bottom-color: #a5bbf696; border-inline-start-color: var(--pearl); }
+.journal-feature-art .sleeve-scene { opacity: .85; }
+.journal-feature-art .sleeve-aperture { inset: 12% 16%; }
+.journal-feature-art .living-creature { top: 43%; left: 64%; width: min(86%, 450px); }
+.journal-feature-art::after { background: linear-gradient(0deg, #0a122c 0, #0a112c6e 43%, transparent 75%); }
+.journal-feature-copy { padding: 14px 15px; }
+.journal-feature-copy h3 { max-width: 22ch; font-size: clamp(31px, 4.6vw, 67px); }
+.journal-feature-copy > p:not(.edition-mark) { margin-bottom: 6px; }
+.journal-feature-copy .edition-mark { color: var(--label-ink); }
+.journal-feature-copy > .edition-mark { margin-bottom: 5px; }
+.featured-tail { display: flex; justify-content: space-between; align-items: center; gap: 6px; border-top: 1px solid #94aada4f; margin-top: 9px; padding-top: 8px; }
+.featured-tail .secondary { border: 0; background: var(--paper); color: var(--ink); font-size: 13px; min-height: 44px; }
+.featured-tail .secondary:hover { background: var(--action); color: var(--ink); }
+.specimen-drawer .species-grid { padding: 3px; gap: 4px; background: #080e28; }
+.specimen-drawer[data-featured="true"] .species-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.specimen-drawer[data-featured="true"] .species-grid:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.specimen-drawer[data-featured="true"] .species-grid:has(> :nth-child(2):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.specimen-drawer[data-featured="true"]:has(.species-grid > :only-child) { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+.specimen-drawer[data-featured="true"] .species-grid:has(> :only-child) { align-self: stretch; }
+.specimen-drawer[data-featured="true"] .species-tile:only-child { grid-template-rows: 1fr auto; }
+.specimen-drawer[data-featured="true"] .species-tile:only-child .tile-art .thumbnail { width: min(98%, 241px); }
+.specimen-drawer[data-featured="true"] .species-tile:only-child .tile-text { padding-inline: 9px; }
+.specimen-drawer .species-tile { padding: 4px; background: #17254f; }
+.specimen-drawer .tile-art { min-height: 0; }
+.specimen-drawer .tile-art .thumbnail { width: min(91%, 134px); }
+.specimen-drawer .tile-text { padding: 6px 3px 3px; }
+.specimen-drawer .tile-text strong { font-size: clamp(14px, 1.55vw, 20px); }
+.specimen-drawer .tile-text .mono { font-size: 11px; }
+.species-tile[data-edition="elusive"] { border-color: #ddd2ff7a; }
+.tile-seal { position: absolute; top: 3px; left: 3px; color: var(--action); }
+.species-tile[data-edition="elusive"] .tile-seal { color: var(--pearl); }
+
+@media (max-width: 760px) {
+  .masthead { min-height: 59px; grid-template-columns: 44px minmax(0, 1fr); align-content: center; gap: 5px; }
+  .topbar .brand { justify-content: center; width: 44px; }
+  .topbar .brand .wordmark { display: none; }
+  .topbar .brand .spore-seal { width: 29px; height: 29px; }
+  .game-nav { grid-column: 2; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: stretch; gap: 1px; }
+  .game-nav a { flex-direction: column; gap: 4px; min-height: 47px; padding: 2px 0; font-size: 11px; line-height: 1; }
+  .game-nav a svg { width: 17px; height: 17px; }
+  .game-nav a[aria-current="page"]::after { right: auto; left: 0; }
+  .game-nav a:focus-visible { outline-offset: -2px; }
+  .guide.registry, .journal.registry { padding-top: 17px; }
+  .guide-heading, .journal-heading { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 9px; margin-bottom: 7px; }
+  .cabinet-title h1 { font-size: clamp(39px, 11vw, 75px); }
+  .cabinet-title .guide-progress { margin-top: 6px; }
+  .guide-controls { width: 100%; }
+  .guide-search input { font-size: 16px; padding: 6px 9px; }
+  .guide-modes a, .journal-index a { min-height: 44px; padding-inline: 6px; font-size: 12px; }
+  .journal-index a:last-child { margin-left: 0; }
+  .journal-index { flex-wrap: wrap; }
+  .cabinet-actions { display: flex; flex-wrap: nowrap; width: 100%; gap: 5px; }
+  .cabinet-actions > a { min-width: 0; padding-inline: 8px; font-size: 12px; flex: 1; }
+  .cabinet-actions > a > svg { width: 15px; height: 15px; }
+  .guide-book { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; }
+  .guide-plate { position: sticky; top: 0; z-index: 4; display: grid; grid-template-columns: minmax(0, .88fr) minmax(0, 1fr); align-items: stretch; min-height: 167px; padding: 5px; border-inline-start-width: 3px; }
+  .guide-art { height: auto; min-height: 145px; }
+  .guide-art .sleeve-aperture { inset: 12% 8%; }
+  .guide-creature { width: 123%; max-width: none; }
+  .plate-notes { padding: 3px 0 2px 7px; align-content: start; }
+  .plate-notes h2 { font: 750 clamp(20px, 6vw, 38px)/.98 var(--ui); letter-spacing: -.05em; margin-top: 5px; }
+  .plate-notes .overline, .plate-notes .plate-mark, .plate-notes p.plate-symbol { font-size: 11px; }
+  .plate-notes p.plate-anatomy { font-size: 11px; line-height: 1.25; }
+  .plate-notes .plate-symbol > .specimen-code { display: none; }
+  .plate-notes .actions { gap: 1px; margin-top: 0; }
+  .plate-notes .primary, .plate-notes .secondary { width: 100%; justify-content: space-between; padding-inline: 4px; font-size: 11px; }
+  .plate-notes .actions > a > svg { width: 12px; height: 12px; }
+  .plate-nav { position: absolute; top: auto; bottom: 7px; left: 7px; right: 53%; }
+  .plate-nav button { min-width: 44px; width: 44px; height: 44px; background: #101c40; }
+  .guide-position { top: auto; bottom: 0; inset-inline: 26px; padding: 3px 2px; font-size: 9px; }
+  .guide-index { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; max-height: none; overflow: visible; margin: 0; padding: 5px; }
+  .guide-cabinet-heading { padding: 7px; min-height: 34px; }
+  .index-species { min-height: 71px; padding: 1px 3px 5px; gap: 0; }
+  .index-species .thumbnail { max-width: 85px; }
+  .index-species > span { font-size: 11px; }
+  .specimen-drawer[data-featured="true"]:has(.species-grid),
+  .specimen-drawer[data-featured="true"]:has(.species-grid > :only-child) { grid-template-columns: minmax(0, 1fr); }
+  .journal-feature { min-height: 253px; border-inline-start-width: 4px; }
+  .journal-feature-art .living-creature { top: 41%; left: 61%; width: min(79%, 317px); }
+  .journal-feature-copy { padding: 9px 10px; }
+  .journal-feature-copy h3 { font-size: clamp(32px, 9vw, 58px); }
+  .specimen-drawer[data-featured="true"] .species-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .specimen-drawer[data-featured="true"] .species-grid:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+  .specimen-drawer[data-featured="true"] .species-tile:only-child { grid-template-columns: minmax(92px, .62fr) minmax(0, 1fr); grid-template-rows: auto; }
+  .specimen-drawer[data-featured="true"] .species-tile:only-child .tile-art .thumbnail { width: min(85%, 91px); }
+  .specimen-drawer .species-tile:only-child .tile-text { align-content: center; }
+  .specimen-drawer .tile-text .mono { font-size: 10px; }
+  .specimen-drawer .tile-text strong { font-size: 13px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .guide-plate { position: relative; }
+}
+
+.journal-collection .first-page { border: 1px solid #718cc586; border-inline-start: 5px solid #829cf9; background: radial-gradient(at 50% 21%, #202f67, var(--stock) 62%); }

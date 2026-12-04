@@ -15,7 +15,8 @@ import { Portrait } from "./Specimen";
 import { habitatArt, habitatTint, sound } from "./world";
 import { Dive } from "./dive/Dive";
 import { describe } from "./dive/anatomy";
-import { Wordmark } from "./Wordmark";
+import { SporeSeal, Wordmark } from "./Wordmark";
+import { SpecimenCode, SpecimenEdition } from "./SpecimenEdition";
 
 const SOUND_KEY = "spor.wild.sound";
 const ARRIVAL_KEY = "spor.wild.entered";
@@ -33,9 +34,11 @@ function CatchPlate({ caught, close, awards }: { caught: Catch; close: () => voi
   const habitat = caught.discovery.habitat;
   const longestWord = Math.max(1, ...species.name.split(/\s+/u).map((word) => [...word].length));
   const fact = freshness === "unavailable" ? null : observationNote(habitat, observation);
+  const edition = first ? "first" : elusive ? "elusive" : "standard";
   return <GameDialog title="caught-name" variant="discovery" dismiss={close}>
-    <section className="catch-plate" data-celebration={first ? "first" : elusive ? "elusive" : "capture"}>
+    <section className="catch-plate" data-celebration={edition}>
       <div className="catch-art">
+        <div className="sleeve-spine"><SporeSeal size={25} /><span>{HABITATS[habitat].name}</span><SpecimenCode mint={species.mint} /></div>
         <div className="sleeve-window">
           <picture aria-hidden="true">
             <source media="(max-width: 640px) and (orientation: portrait)" srcSet={habitatArt(habitat, "mobile")} />
@@ -43,12 +46,11 @@ function CatchPlate({ caught, close, awards }: { caught: Catch; close: () => voi
           </picture>
           <Portrait encounter={form} label={species.name + " organism"} observation={observation} />
           <span className="sleeve-loading" aria-hidden="true">Preparing specimen…</span>
-          <span className="sleeve-place">{HABITATS[habitat].name}</span>
+          <span className="sleeve-aperture" aria-hidden="true" />
         </div>
       </div>
       <div className="catch-record" style={{ "--name-span": longestWord } as CSSProperties}>
-        <p className="edition-mark"><Icon name={first ? "brand" : elusive ? "radar" : "check"} size={18} />
-          {first ? "World first discovery" : elusive ? "Elusive encounter" : caught.newCollection ? "Added to your journal" : "Encounter recorded"}</p>
+        <SpecimenEdition edition={edition} label={edition === "standard" ? (caught.newCollection ? "Added to your Journal" : "Encounter recorded") : undefined} />
         <h2 id="caught-name" dir="auto">{species.name}</h2>
         <p className="catch-taxonomy">{form.shape} <span dir="auto">{species.symbol} on Solana</span>{form.iridescent && <small>Iridescent morph</small>}</p>
         <div className="catch-observation">

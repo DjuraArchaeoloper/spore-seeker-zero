@@ -4,6 +4,7 @@ import { Footer, Topbar } from "./Shell";
 import "./wild.css";
 import "./game.css";
 import "./living.css";
+import "./cabinet.css";
 
 export const dynamic = "force-dynamic";
 export const viewport: Viewport = { themeColor: "#090e2d" };

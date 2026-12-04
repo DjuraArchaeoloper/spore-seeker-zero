@@ -4,7 +4,7 @@ import Link from "next/link";
 import { describe } from "./dive/anatomy";
 import { Icon } from "./Icons";
 import { Portrait } from "./Specimen";
-import { Wordmark } from "./Wordmark";
+import { SporeSeal, Wordmark } from "./Wordmark";
 
 const lanternveil = describe("6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx");
 
@@ -20,6 +20,7 @@ export function Opening({ enter, inviter }: { enter: () => void; inviter?: strin
       <div className="opening-creature"><Portrait encounter={lanternveil} label="Lanternveil with translucent trailing filaments" /></div>
     </div>
     <div className="opening-inner wrap">
+      <div className="opening-seal"><SporeSeal size={45} /></div>
       <div className="opening-copy">
         <h1 id="opening-title" aria-label="SPØR WILD"><Wordmark /></h1>
         <p className="opening-premise">Every token is a species.</p>

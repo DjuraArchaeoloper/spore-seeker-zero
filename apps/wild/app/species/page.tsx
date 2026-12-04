@@ -22,16 +22,16 @@ export default async function Catalogue({ searchParams }: { searchParams: Promis
   const progress = store.guideProgress(explorer?.id, items.slice(0, LIMIT).map(({ species }) => species.mint));
   return <main className="wrap registry guide">
     <div className="page-head guide-heading">
-      <div><h1>Field Guide</h1>
-      </div>
-      <div className="guide-controls">
+      <div className="cabinet-title"><h1>Field Guide</h1>
         <div className="guide-progress"><span><b>{progress.collected}</b> / {progress.total} in your Journal</span>
           {progress.total > 0 && <progress value={progress.collected} max={progress.total} aria-label="Species collected" />}
         </div>
+      </div>
+      <div className="guide-controls">
         <form action="/species" className="guide-search" role="search">
           {missing && <input name="filter" type="hidden" value="missing" />}
           <label className="sr-only" htmlFor="guide-query">Find a species</label>
-          <input id="guide-query" name="q" type="search" placeholder="Search by name or symbol" defaultValue={search} maxLength={80} />
+          <input id="guide-query" name="q" type="search" placeholder="Name or symbol" defaultValue={search} maxLength={80} />
           <button aria-label="Search species"><Icon name="crosshair" size={20} /></button>
         </form>
       </div>

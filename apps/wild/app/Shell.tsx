@@ -6,12 +6,12 @@ import { Icon } from "./Icons";
 import { Thumbnail } from "./Specimen";
 import { describe } from "./dive/anatomy";
 import { GameNav } from "./GameNav";
-import { Wordmark } from "./Wordmark";
+import { SporeSeal, Wordmark } from "./Wordmark";
 
 export function Topbar() {
   return <header className="topbar"><div className="wrap masthead">
     <Link className="brand" href="/" aria-label="SPØR WILD home">
-      <Wordmark />
+      <SporeSeal size={33} /><Wordmark />
     </Link>
     <GameNav />
   </div></header>;
@@ -49,13 +49,16 @@ export function SpeciesTile({ detail, first = false, collectedAt }: {
 }) {
   const { species, observation } = detail;
   const encounter = describe(species.mint);
+  const classification = rarity(observation?.transactions24h ?? null);
+  const edition = first ? "first" : classification === "Elusive" ? "elusive" : "standard";
   const hasReading = collectedAt && observation && Date.parse(observation.observedAt) > Date.parse(collectedAt);
-  return <Link className="species-tile" data-family={encounter.family} data-first={first} href={`/species/${species.mint}`}>
+  return <Link className="species-tile" data-family={encounter.family} data-first={first} data-edition={edition} href={`/species/${species.mint}`}>
     <span className="tile-art"><Thumbnail encounter={encounter} />
+      {edition !== "standard" && <span className="tile-seal"><Icon name={first ? "brand" : "radar"} size={15} /></span>}
       {hasReading && <span className="tile-reading"><i /> New reading</span>}
     </span>
     <span className="tile-text">
-      <span className="mono">{first ? "First finder" : rarity(observation?.transactions24h ?? null)}{encounter.iridescent ? " · Iridescent" : ""}</span>
+      <span className="mono">{first ? "First finder" : classification}{encounter.iridescent ? " · Iridescent" : ""}</span>
       <strong dir="auto">{species.name}</strong><span dir="auto">{species.symbol}</span>
     </span>
   </Link>;

@@ -131,7 +131,6 @@ h1 em, h2 em { color: inherit; font-style: normal; font-weight: inherit; }
 .plate-mark { font-size: 12px; }
 .plate-mark svg { margin-right: 4px; }
 .guide-art { background: #192b6b; display: grid; place-items: center; position: relative; height: clamp(220px, 29vw, 408px); }
-.engraving { position: absolute; inset: 0; background: #263d9b; clip-path: polygon(24% 0, 74% 0, 99% 100%, 49% 100%); }
 .guide-creature { z-index: 1; width: min(86%, 421px); position: absolute; }
 .plate-notes { position: relative; z-index: 2; display: grid; gap: 12px; padding: 12px 17px 16px; background: var(--stock); border-top: 1px solid var(--edge); }
 .plate-notes h2 { margin-top: 4px; color: var(--paper); }
@@ -339,7 +338,7 @@ h1 em, h2 em { color: inherit; font-style: normal; font-weight: inherit; }
 .journal-feature-art .living-creature { position: absolute; z-index: 1; width: min(88%, 485px); top: 40%; left: 58%; translate: -50% -50%; }
 .journal-feature-copy { position: relative; min-width: 0; padding: 23px clamp(16px, 3vw, 37px); }
 .journal-feature-copy h3 { max-width: 16ch; margin-block: 5px 7px; font-size: clamp(36px, 5.3vw, 81px); line-height: .94; }
-.journal-feature-copy > p:not(.overline) { color: var(--muted); margin-bottom: 10px; }
+.journal-feature-copy > p:not(.overline):not(.edition-mark) { color: var(--muted); margin-bottom: 10px; }
 .journal-feature-copy .overline { color: var(--action); }
 .journal-feature-copy .feature-link { background: var(--paper); color: var(--ink); border: 0; }
 .journal-feature-copy .feature-link:hover { background: var(--action); }

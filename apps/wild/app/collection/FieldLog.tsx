@@ -16,6 +16,7 @@ import type { Progress } from "../../lib/play";
 import { ExpeditionProgress, RankStrip } from "./Progress";
 import { Watch } from "./Watch";
 import { habitatArt } from "../world";
+import { SpecimenCode, SpecimenEdition } from "../SpecimenEdition";
 
 type FieldLogData = { progress: Progress; explorer: Explorer | null; collection: CollectionItem[]; more: boolean; firstCatchRequired: boolean };
 
@@ -103,11 +104,11 @@ export function FieldLog() {
   const specimens = data?.collection.slice(featured ? 1 : 0) ?? [];
   return <main className="wrap registry journal">
     <div className="page-head journal-heading">
-      <div><h1>My Journal</h1>
-        {data && <p>{data.progress.total} species collected{explorer?.handle && ` · @${explorer.handle}`}</p>}
+      <div className="cabinet-title"><h1>My Journal</h1>
+        {data && <p className="cabinet-count"><Icon name="journal" size={16} /><b>{data.progress.total}</b> species collected{explorer?.handle && <span>· @{explorer.handle}</span>}</p>}
       </div>
-      <div className="actions"><Link href="/sanctuary" className="secondary"><Icon name="leaf" size={18} /> My Sanctuary</Link>
-        <Link href="/" className="primary"><Icon name="compass" size={18} /> Return to the Wilds</Link></div>
+      <div className="actions cabinet-actions"><Link href="/sanctuary" className="secondary"><Icon name="leaf" size={17} /> My Sanctuary</Link>
+        <Link href="/" className="primary"><Icon name="current" size={17} /> Return to the Wilds</Link></div>
     </div>
     {error && <div className="journal-error" role="alert"><span>{error}</span>
       {!data && <button className="secondary" onClick={() => { setError(""); setAttempt((value) => value + 1); }}>Try again</button>}
@@ -123,13 +124,16 @@ export function FieldLog() {
       {featured && featuredForm && <article className="journal-feature" data-family={featuredForm.family} data-first={featured.first} data-edition={featuredEdition}>
         <div className="journal-feature-art">
           <img className="sleeve-scene" src={habitatArt("deep", "chart")} alt="" />
+          <span className="sleeve-aperture" aria-hidden="true" />
           <Portrait encounter={featuredForm} label={featured.detail.species.name + " organism"} observation={featured.detail.observation} />
         </div>
         <div className="journal-feature-copy">
-          <p className="overline"><Icon name={featured.first ? "brand" : featuredEdition === "elusive" ? "radar" : "check"} size={16} /> {featured.first ? "World first" : featuredEdition === "elusive" ? "Elusive encounter" : "Latest addition"}</p>
+          <SpecimenEdition edition={featuredEdition} label={featuredEdition === "standard" ? "Latest addition" : undefined} />
           <h3 dir="auto">{featured.detail.species.name}</h3>
           <p dir="auto">{featured.detail.species.symbol} · {featuredForm.shape}{newReading ? " · New reading" : ""}</p>
-          <Link className="secondary" href={`/species/${featured.detail.species.mint}`}>View specimen <Icon name="right" size={17} /></Link>
+          <div className="featured-tail"><Link className="secondary" href={`/species/${featured.detail.species.mint}`}>View specimen <Icon name="forward" size={17} /></Link>
+            <SpecimenCode mint={featured.detail.species.mint} />
+          </div>
         </div>
       </article>}
       {specimens.length > 0 && <div className="species-grid">{specimens.map(({ detail, first, collectedAt }) =>
