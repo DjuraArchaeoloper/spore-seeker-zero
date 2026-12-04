@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CollectionItem, Explorer } from "../../lib/ecosystem";
 import { COLLECTION_KEY, readCollection, type Collected } from "../../lib/species";
 import { expedition, invitationFromLocation } from "../client";
@@ -12,7 +12,8 @@ import { Portrait, Thumbnail } from "../Specimen";
 import { describe } from "../dive/anatomy";
 
 import type { Progress } from "../../lib/play";
-import { ExpeditionProgress } from "./Progress";
+import { ExpeditionProgress, RankStrip } from "./Progress";
+import { Watch } from "./Watch";
 
 type FieldLogData = { progress: Progress; explorer: Explorer | null; collection: CollectionItem[]; more: boolean };
 
@@ -24,6 +25,7 @@ export function FieldLog() {
   const [page, setPage] = useState(1);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  const accountEntry = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
     try { setLegacy(readCollection(localStorage.getItem(COLLECTION_KEY))); } catch { /* storage may be blocked */ }
@@ -44,6 +46,20 @@ export function FieldLog() {
     void load();
     return () => controller.abort();
   }, [page, attempt]);
+
+  const showAccount = Boolean(data && !data.explorer?.handle);
+  useEffect(() => {
+    if (!showAccount) return;
+    function openFromLink() {
+      if (window.location.hash === "#explorer-account" && accountEntry.current) {
+        accountEntry.current.open = true;
+        accountEntry.current.scrollIntoView({ block: "start" });
+      }
+    }
+    openFromLink();
+    window.addEventListener("hashchange", openFromLink);
+    return () => window.removeEventListener("hashchange", openFromLink);
+  }, [showAccount]);
 
   async function account(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -86,12 +102,18 @@ export function FieldLog() {
       <div><p className="overline"><Icon name="collection" size={15} /> {explorer?.handle ? `@${explorer.handle}’s expedition` : "Personal collection"}</p>
         <h1>My <em>Journal</em></h1>
       </div>
-      <Link href="/" className="primary"><Icon name="compass" size={18} /> Return to the Wilds</Link>
+      <div className="actions"><Link href="/sanctuary" className="secondary"><Icon name="leaf" size={18} /> My Sanctuary</Link>
+        <Link href="/" className="primary"><Icon name="compass" size={18} /> Return to the Wilds</Link></div>
     </div>
     {error && <div className="journal-error" role="alert"><span>{error}</span>
       {!data && <button className="secondary" onClick={() => { setError(""); setAttempt((value) => value + 1); }}>Try again</button>}
     </div>}
-    <section className="collection-section journal-collection" aria-labelledby="verified-finds">
+    {data && <><RankStrip record={data.progress} /><nav className="journal-index" aria-label="Journal sections">
+      <a href="#specimens">Specimens</a><a href="#milestones">Milestones</a>
+      {data.progress.total > 0 && <a href="#changes">Living record</a>}
+      <Link href="/species?filter=missing">Find missing species <Icon name="right" size={15} /></Link>
+    </nav></>}
+    <section id="specimens" className="collection-section journal-collection" aria-labelledby="verified-finds">
       <div className="section-line"><h2 id="verified-finds">Your specimens</h2>
         {data && <p aria-live="polite">{data.progress.total} species recorded</p>}
       </div>
@@ -120,8 +142,9 @@ export function FieldLog() {
       </div>}
     </section>
     {data && <ExpeditionProgress record={data.progress} />}
+    {data && data.progress.total > 0 && <Watch total={data.progress.total} revision={attempt} />}
     {data && (explorer?.handle ? (
-      <section className="journal-expedition">
+      <section className="journal-expedition" id="explorer-account">
         <div><p className="overline">From your expedition</p><h2>Send a spore</h2><p>Invite a friend. Their discoveries become part of your shared trail.</p></div>
         <div className="actions">
           {explorer.invite && <Share label="Share a spore" path={`/?spore=${explorer.invite}`} />}
@@ -130,7 +153,7 @@ export function FieldLog() {
         </div>
       </section>
     ) : (
-      <details className="journal-account">
+      <details ref={accountEntry} className="journal-account" id="explorer-account">
         <summary><Icon name="brand" size={20} /> Make this expedition yours <span>Keep your guest finds and invite friends</span></summary>
         <div className="account-panel">
           <div><h2>{mode === "register" ? "Name your expedition" : "Return to an expedition"}</h2>

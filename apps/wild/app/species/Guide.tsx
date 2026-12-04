@@ -15,25 +15,29 @@ export function Guide({ items, marked }: { items: CatalogueSpecies[]; marked: st
   const captured = useMemo(() => new Set(marked), [marked]);
   if (!entry) return null;
   const { species, observation } = entry;
+  const recorded = captured.has(species.mint);
   return <div className="guide-book">
-    <section ref={plate} className="guide-plate" data-family={morphologies[index].family} tabIndex={-1} aria-label="Selected field plate">
+    <section ref={plate} className="guide-plate" data-family={morphologies[index].family} data-recorded={recorded} tabIndex={-1} aria-label="Selected field plate">
       <div className="plate-caption"><span className="overline"><Icon name="crosshair" size={15} /> Specimen</span>
-        {captured.has(species.mint) && <span className="plate-mark"><Icon name="check" size={15} /> In your journal</span>}
+        <span className="plate-mark"><Icon name={recorded ? "check" : "crosshair"} size={15} /> {recorded ? "In your Journal" : "Unrecorded"}</span>
       </div>
       <div className="guide-art">
         <div className="engraving" aria-hidden="true" />
         <div className="guide-creature" data-family={morphologies[index].family} key={species.mint}>
-          <Portrait encounter={morphologies[index]} label={species.name + " organism"} observation={observation} />
+          <Portrait encounter={morphologies[index]} label={recorded ? species.name + " organism" : "Silhouette of an unrecorded species"} observation={observation} />
         </div>
       </div>
       <div className="plate-notes">
         <div aria-live="polite">
-          <p className="overline">{morphologies[index].shape} <span>·</span> {rarity(observation?.transactions24h ?? null)}{morphologies[index].iridescent ? " · Iridescent morph" : ""}</p>
+          <p className="overline">{morphologies[index].shape} <span>·</span> {rarity(observation?.transactions24h ?? null)}{recorded && morphologies[index].iridescent ? " · Iridescent morph" : ""}</p>
           <h2 dir="auto">{species.name}</h2>
           <p className="plate-symbol" dir="auto">{species.symbol}</p>
           <p>{morphologies[index].note}</p>
         </div>
-        <Link className="secondary" href={`/species/${species.mint}`}>Read this entry <Icon name="right" size={16} /></Link>
+        <div className="actions">
+          {!recorded && <Link className="primary" href="/">Look in the Wilds <Icon name="right" size={16} /></Link>}
+          <Link className="secondary" href={`/species/${species.mint}`}>Read this entry <Icon name="right" size={16} /></Link>
+        </div>
       </div>
       <div className="plate-nav">
         <button aria-label="Previous specimen" disabled={index === 0} onClick={() => setIndex(index - 1)}><Icon name="left" size={17} /></button>
@@ -41,7 +45,7 @@ export function Guide({ items, marked }: { items: CatalogueSpecies[]; marked: st
       </div>
     </section>
     <div className="guide-index">
-      {items.map(({ species: item }, itemIndex) => <button className="index-species" data-family={morphologies[itemIndex].family} key={item.mint} aria-pressed={index === itemIndex}
+      {items.map(({ species: item }, itemIndex) => <button className="index-species" data-family={morphologies[itemIndex].family} data-recorded={captured.has(item.mint)} key={item.mint} aria-pressed={index === itemIndex}
         onClick={() => {
           setIndex(itemIndex);
           if (window.matchMedia("(max-width: 760px)").matches) {

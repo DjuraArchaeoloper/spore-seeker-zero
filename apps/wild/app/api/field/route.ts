@@ -13,14 +13,16 @@ export async function GET(request: NextRequest) {
   const store = getStore();
   const now = Date.now();
   const expedition = store.ensureDaily(survey, now);
+  const weekly = store.ensureWeekly(now);
+  const weeklyTarget = weekly?.targets.find((target) => target.habitat === habitat);
   const actor = store.actor(request.cookies.get(EXPLORER_COOKIE)?.value, now);
   const dailySignals = expedition?.habitat === habitat ? expedition.signals : [];
-  const signals = [...new Map([...survey.signals, ...dailySignals].map((signal) => [signal.mint, signal])).values()];
-  const shortfall = survey.status === "unavailable" && dailySignals.length > 0;
+  const signals = [...new Map([...survey.signals, ...dailySignals, ...(weeklyTarget ? [weeklyTarget.signal] : [])].map((signal) => [signal.mint, signal])).values()];
+  const shortfall = survey.status === "unavailable" && signals.length > 0;
   const field: DiveSurvey = {
-    ...survey, signals, expedition,
+    ...survey, signals, expedition, weeklyTarget: weeklyTarget?.signal ?? null,
     status: shortfall ? "cached" : survey.status,
-    observedAt: shortfall ? expedition?.surveyedAt ?? null : survey.observedAt,
+    observedAt: shortfall ? weeklyTarget?.surveyedAt ?? expedition?.surveyedAt ?? null : survey.observedAt,
     collected: store.collectedMints(actor?.id, signals.map(({ mint }) => mint)),
     progress: store.progress(actor?.id, now),
   };

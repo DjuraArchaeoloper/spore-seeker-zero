@@ -1,4 +1,5 @@
 import { CoinGeckoHttpError, CoinGeckoRateLimit, createCoinGeckoOnchainClient } from "@spore/shared/coingecko";
+import { HABITAT_IDS } from "../ecosystem.ts";
 import type { Evolution, Habitat, Survey } from "../ecosystem.ts";
 import { parseHabitat, parseHistorical, parsePoolObservations } from "../field.ts";
 import { getStore } from "./store.ts";
@@ -52,20 +53,37 @@ export async function getSurvey(habitat: Habitat): Promise<Survey> {
   return store.survey(habitat, Date.now());
 }
 
+async function refreshReadings(tracked: { pool: string; mint: string }[]) {
+  if (!tracked.length) return;
+  await providerJob("observations", 2 * 60_000, async (get) => {
+    const expected = new Map(tracked.map(({ pool, mint }) => [pool, mint]));
+    const data = await get(`/networks/solana/pools/multi/${[...expected.keys()].join(",")}`);
+    const now = Date.now();
+    getStore().saveObservations(parsePoolObservations(data, expected, new Date(now).toISOString()), now);
+  });
+}
+
+export async function refreshCollection(id: string) {
+  const store = getStore();
+  await refreshReadings(store.trackedCollection(id, Date.now()));
+  return store.collectionWatch(id, Date.now());
+}
+
+export async function surveyWeekly() {
+  const store = getStore();
+  const route = store.ensureWeekly(Date.now());
+  if (route) return route;
+  await Promise.all(HABITAT_IDS.map(getSurvey));
+  return store.ensureWeekly(Date.now());
+}
+
 export async function refreshEvolution(mint: string): Promise<Evolution> {
   const store = getStore();
   const detail = store.species(mint);
   if (!detail) return store.evolution(mint);
   const tracked = store.tracked(Date.now(), mint);
   const jobs: Array<Promise<void | undefined>> = [];
-  if (tracked.length) {
-    jobs.push(providerJob("observations", 2 * 60_000, async (get) => {
-      const expected = new Map(tracked.map(({ pool, mint: address }) => [pool, address]));
-      const data = await get(`/networks/solana/pools/multi/${[...expected.keys()].join(",")}`);
-      const now = Date.now();
-      store.saveObservations(parsePoolObservations(data, expected, new Date(now).toISOString()), now);
-    }));
-  }
+  if (tracked.length) jobs.push(refreshReadings(tracked));
   if (store.historicalDue(mint, Date.now())) {
     jobs.push(providerJob(`history:${mint}`, 0, async (get) => {
       const before = Math.floor(Date.now() / 3_600_000) * 3600 - 1;

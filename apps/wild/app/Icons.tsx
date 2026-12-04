@@ -16,6 +16,8 @@ const marks = {
   sound: <path d="M4 9h4l4-4v14l-4-4H4V9Zm12 0a4 4 0 0 1 0 6m2.5-8.5a7.5 7.5 0 0 1 0 11" />,
   mute: <path d="M4 9h4l4-4v14l-4-4H4V9Zm12 1 4 4m0-4-4 4" />,
   compass: <><circle cx="12" cy="12" r="9" /><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z" /></>,
+  laurel: <><path d="M12 21C5 18 2 13 4 6m8 15c7-3 10-8 8-15M5 11 2 8m4 7-4-1m6 4-3 1m14-8 3-3m-4 7 4-1m-6 4 3 1" /><path d="m12 3 1.2 3.1 3.3.2-2.5 2.1.8 3.2-2.8-1.8-2.8 1.8.8-3.2-2.5-2.1 3.3-.2Z" /></>,
+  leaf: <path d="M20 4C11 3 4 8 4 14a6 6 0 0 0 6 6c6 0 11-7 10-16ZM4 20l11-11" />,
   refresh: <><path d="M20 9a8 8 0 1 0 0 6m0-11v5h-5" /></>,
 } satisfies Record<string, ReactNode>;
 

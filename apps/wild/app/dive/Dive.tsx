@@ -14,16 +14,19 @@ type Diver = {
 };
 type Gesture = { id: number; diver?: Diver; lastX: number; progress: number };
 type Controls = { turn: (step: number) => void; closest: () => void };
+const empty = new Set<string>();
+
 type Spark = { x: number; y: number; time: number; hue: number; radius: number };
 
-export function Dive({ habitat, signals, captured, daily, unavailable, onCapture, onRoam }: {
+export function Dive({ habitat, signals, captured = empty, daily = empty, weekly = empty, unavailable = false, onCapture, onRoam }: {
   habitat: Habitat;
   signals: Signal[];
-  captured: ReadonlySet<string>;
-  daily: ReadonlySet<string>;
-  unavailable: boolean;
-  onCapture: (mint: string) => Promise<boolean>;
-  onRoam: () => void;
+  captured?: ReadonlySet<string>;
+  daily?: ReadonlySet<string>;
+  weekly?: ReadonlySet<string>;
+  unavailable?: boolean;
+  onCapture?: (mint: string) => Promise<boolean>;
+  onRoam?: () => void;
 }) {
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -33,10 +36,11 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
   const compass = useRef<HTMLSpanElement>(null);
   const pointerEvent = useRef<(event: PointerEvent<HTMLDivElement>, phase: "start" | "move" | "end" | "leave") => void>(undefined);
   const controls = useRef<Controls>(undefined);
-  const current = useRef({ captured, daily, onCapture, onRoam });
+  const current = useRef({ captured, daily, weekly, onCapture, onRoam });
   const [canvasUnavailable, setCanvasUnavailable] = useState(false);
   const [assist, setAssist] = useState(false);
-  current.current = { captured, daily, onCapture, onRoam };
+  current.current = { captured, daily, weekly, onCapture, onRoam };
+  const watching = !onCapture;
   const hasLife = signals.some(({ mint }) => !captured.has(mint));
 
   useEffect(() => {
@@ -64,6 +68,17 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
       x: random(), y: random(), depth: .2 + random() * .8, seed: random() * 6,
     }));
     const sparks: Spark[] = [];
+    const scatter = document.createElement("canvas");
+    scatter.width = scatter.height = 64;
+    const wash = scatter.getContext("2d");
+    if (wash) {
+      const glow = wash.createRadialGradient(32, 32, 0, 32, 32, 32);
+      glow.addColorStop(0, water.tint + "24");
+      glow.addColorStop(.48, water.tint + "12");
+      glow.addColorStop(1, water.tint + "00");
+      wash.fillStyle = glow;
+      wash.fillRect(0, 0, 64, 64);
+    }
     let width = 1;
     let height = 1;
     let camera = .5;
@@ -137,12 +152,13 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
     }
 
     function capture(target: Diver) {
-      if (pending || current.current.captured.has(target.signal.mint)) return;
+      const record = current.current.onCapture;
+      if (!record || pending || current.current.captured.has(target.signal.mint)) return;
       pending = true;
       gesture = undefined;
       const { x, y } = position(target);
       if (!reduce.matches) sparks.push({ x, y, time, hue: target.signal.swaps !== null && target.signal.swaps < 100 ? 266 : target.model.hue, radius: target.radius });
-      void current.current.onCapture(target.signal.mint).finally(() => { pending = false; });
+      void record(target.signal.mint).finally(() => { pending = false; });
     }
 
     function onPointer(event: PointerEvent<HTMLDivElement>, phase: "start" | "move" | "end" | "leave") {
@@ -159,10 +175,10 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
       const rect = field!.getBoundingClientRect();
       pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
       if (phase === "start" && event.button === 0) {
-        const diver = nearest(pointer.x, pointer.y, true);
+        const diver = watching ? undefined : nearest(pointer.x, pointer.y, true);
         gesture = { id: event.pointerId, diver, lastX: pointer.x, progress: 0 };
         event.currentTarget.setPointerCapture(event.pointerId);
-        current.current.onRoam();
+        current.current.onRoam?.();
       } else if (gesture && gesture.id === event.pointerId && !gesture.diver) {
         targetCamera = clamp(targetCamera + (gesture.lastX - pointer.x) / (width * HORIZON), CAMERA_MIN, CAMERA_MAX);
         gesture.lastX = pointer.x;
@@ -171,18 +187,19 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
 
     function turn(step: number) {
       targetCamera = clamp(targetCamera + step * .17, CAMERA_MIN, CAMERA_MAX);
-      current.current.onRoam();
+      current.current.onRoam?.();
     }
 
     controls.current = {
       turn,
       closest: () => {
+        if (watching) return;
         const creature = nearest(width * .55, height * .51, false) ?? visible().reduce<Diver | undefined>((best, candidate) =>
           !best || Math.abs(candidate.x - camera) < Math.abs(best.x - camera) ? candidate : best, undefined);
         if (!creature) return;
         targetCamera = clamp(creature.x, CAMERA_MIN, CAMERA_MAX);
         if (!context || reduce.matches) camera = targetCamera;
-        current.current.onRoam();
+        current.current.onRoam?.();
         capture(creature);
       },
     };
@@ -212,6 +229,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
       }
       for (const creature of creatures) {
         Object.assign(creature, habitatPosition(habitat, creature.model, creature.signal, creature.index, time, reduce.matches));
+        if (watching) creature.x = .5 + (creature.x - .5) * .54;
         const depth = creature.index === 0 ? 1.13 : .69 + (creature.index % 7) * .052;
         creature.radius = Math.min(131, Math.max(width < 620 ? 67 : 80, Math.min(width, height) * .185)) * creature.model.size * depth;
       }
@@ -244,7 +262,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
         gesture.progress = trackCapture(gesture.progress, Math.hypot(point.x - pointer.x, point.y - pointer.y), reach, dt);
         if (gesture.progress === 1) capture(followed);
       }
-      const aim = followed ?? (pointer ? nearest(pointer.x, pointer.y, true) : undefined);
+      const aim = followed ?? (!watching && pointer ? nearest(pointer.x, pointer.y, true) : undefined);
       drawReticle(aim);
       if (context) {
         context.clearRect(0, 0, width, height);
@@ -278,13 +296,24 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
           drawn++;
           const distance = pointer ? Math.hypot(point.x - pointer.x, point.y - pointer.y) : width;
           const lit = clamp(1 - distance / water.lens);
-          const anchored = creature.index === 0 || current.current.daily.has(creature.signal.mint);
+          const weeklyMark = current.current.weekly.has(creature.signal.mint);
+          const anchored = creature.index === 0 || weeklyMark || current.current.daily.has(creature.signal.mint);
           const cover = habitat === "reef" ? Math.max(0, Math.sin(creature.x * 21.5 + time * .31)) * .24 : 0;
           const visibility = followed === creature || reduce.matches ? 1
-            : Math.max(anchored ? .84 : 0, water.visibility + (1 - water.visibility) * lit - cover * (1 - lit));
-          if (current.current.daily.has(creature.signal.mint)) {
-            const y = point.y - creature.radius * .62;
-            context.fillStyle = "#f8e6ad";
+            : Math.max(anchored || watching ? .84 : .18, water.visibility + (1 - water.visibility) * lit - cover * (1 - lit));
+          if (wash && (anchored || watching || lit > .4)) {
+            const spread = creature.radius * 1.24;
+            context.globalAlpha = .55 + lit * .45;
+            context.drawImage(scatter, point.x - spread, point.y - spread, spread * 2, spread * 2);
+            context.globalAlpha = 1;
+          }
+          paint(context, creature.art, [point.x, point.y], creature.radius, creature.heading, time, visibility,
+            creature.effort, narrow && economy ? "economy" : creature.radius < 53 ? "thumbnail" : "field", reduce.matches);
+          if (weeklyMark || current.current.daily.has(creature.signal.mint)) {
+            const y = Math.max(25, point.y - creature.radius * .68);
+            context.fillStyle = weeklyMark ? "#fdf0c3" : "#d5f4a4";
+            context.strokeStyle = context.fillStyle;
+            context.lineWidth = 1;
             context.beginPath();
             context.moveTo(point.x, y - 6);
             context.lineTo(point.x + 4, y);
@@ -292,9 +321,12 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
             context.lineTo(point.x - 4, y);
             context.closePath();
             context.fill();
+            if (weeklyMark) {
+              context.beginPath();
+              context.arc(point.x, y, 9, 0, Math.PI * 2);
+              context.stroke();
+            }
           }
-          paint(context, creature.art, [point.x, point.y], creature.radius, creature.heading, time, visibility,
-            creature.effort, narrow && economy ? "economy" : creature.radius < 53 ? "thumbnail" : "field", reduce.matches);
         }
         const readiness = drawn + "/" + nearby;
         if (lastReadiness !== readiness) {
@@ -350,7 +382,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
       pointerEvent.current = undefined;
       controls.current = undefined;
     };
-  }, [habitat, signals]);
+  }, [habitat, signals, watching]);
 
   function keyboard(event: KeyboardEvent<HTMLDivElement>) {
     if (event.target !== event.currentTarget || event.repeat) return;
@@ -358,7 +390,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
       event.preventDefault();
       controls.current?.turn(event.key === "ArrowLeft" ? -1 : 1);
     }
-    if (event.key === "Enter" || event.key === " ") {
+    if (!watching && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
       controls.current?.closest();
     }
@@ -366,7 +398,7 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
 
   return <>
     <div className="dive-parallax" ref={cameraLayer} aria-hidden="true"><Landscape habitat={habitat} /></div>
-    <div className="dive-surface" ref={stage} tabIndex={0} role="region" aria-label="Explore the habitat"
+    <div className="dive-surface" ref={stage} tabIndex={0} role="region" aria-label={watching ? "Watch sanctuary residents" : "Explore the habitat"}
       aria-describedby="swim-controls" onKeyDown={keyboard}
       onPointerDown={(event) => pointerEvent.current?.(event, "start")}
       onPointerMove={(event) => pointerEvent.current?.(event, "move")}
@@ -378,14 +410,16 @@ export function Dive({ habitat, signals, captured, daily, unavailable, onCapture
       <div ref={marker} className="dive-reticle" aria-hidden="true" hidden><div ref={meter} /><i /></div>
     </div>
     <div className="dive-controls">
-      <p id="swim-controls">Drag to explore. Hold and follow a creature to capture.
-        <span className="sr-only"> Use the left and right arrows to explore or Enter to capture a nearby creature.</span>
+      <p id="swim-controls">{watching ? "Drag to look around." : "Drag to explore. Hold and follow a creature to capture."}
+        <span className="sr-only"> Use the left and right arrows to explore{watching ? "." : " or Enter to capture a nearby creature."}</span>
       </p>
-      <div className="dive-compass" aria-hidden="true"><span ref={compass} /></div>
-      <button className="dive-help" aria-expanded={assist} onClick={() => setAssist(!assist)}><Icon name="crosshair" size={15} /> Capture assist</button>
-      {(assist || canvasUnavailable) && <div className="assist-buttons">
-        <button className="secondary" aria-label="Explore left" onClick={() => controls.current?.turn(-1)}><Icon name="left" size={17} /></button>
-        <button className="secondary" aria-label="Explore right" onClick={() => controls.current?.turn(1)}><Icon name="right" size={17} /></button>
+      <div className="dive-instrument">
+        <button className="steer" aria-label="Look left" onClick={() => controls.current?.turn(-1)}><Icon name="left" size={19} /></button>
+        <div className="dive-compass" aria-hidden="true"><span ref={compass} /></div>
+        <button className="steer" aria-label="Look right" onClick={() => controls.current?.turn(1)}><Icon name="right" size={19} /></button>
+      </div>
+      {!watching && <button className="dive-help" aria-expanded={assist || canvasUnavailable} onClick={() => setAssist(!assist)}><Icon name="crosshair" size={15} /> Capture assist</button>}
+      {!watching && (assist || canvasUnavailable) && <div className="assist-buttons">
         <button className="primary" disabled={!hasLife || unavailable} onClick={() => controls.current?.closest()}>Capture nearest creature</button>
       </div>}
     </div>

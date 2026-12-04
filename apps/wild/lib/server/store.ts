@@ -6,12 +6,15 @@ import type { HabitatObservation } from "@spore/shared/habitat";
 import type {
   CatalogueSpecies, CollectionItem, Discovery, Evolution, Finding, Habitat, Historical, Reading, Signal, Survey,
 } from "../ecosystem.ts";
+import { HABITAT_IDS } from "../ecosystem.ts";
+import { DAY, FRESH_FOR, POINTS, SANCTUARY_LIMIT, WEEK, readingStatus, significantChange, weekKey, weekStart,
+  type BoardEntry, type CollectionWatch, type Sanctuary, type WeeklyRoute, type WeeklyTarget } from "../living.ts";
 import { expeditionDay, expeditionHabitat, type Catch, type DailyExpedition, type Progress } from "../play.ts";
 import { surveySignal } from "../field.ts";
 import type { Species } from "../species.ts";
 
-export const SURVEY_TTL = 30 * 60_000;
-export const SURVEY_MAX_AGE = 24 * 60 * 60_000;
+export const SURVEY_TTL = FRESH_FOR;
+export const SURVEY_MAX_AGE = DAY;
 export const EXPLORER_COOKIE = "spor_wild_session";
 export const SESSION_SECONDS = 30 * 24 * 3600;
 
@@ -28,7 +31,7 @@ const random = () => randomBytes(24).toString("base64url");
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
 
 export class StoreError extends Error {
-  readonly code: "unavailable" | "undiscovered" | "handle" | "session";
+  readonly code: "unavailable" | "undiscovered" | "handle" | "session" | "sanctuary";
 
   constructor(code: StoreError["code"]) {
     super(code);
@@ -112,6 +115,26 @@ export function openStore(path: string) {
       PRIMARY KEY (explorer_id, mint, habitat),
       FOREIGN KEY (explorer_id, mint) REFERENCES collections(explorer_id, mint)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS weekly_routes (
+      week TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, targets TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS weekly_captures (
+      week TEXT NOT NULL REFERENCES weekly_routes(week), explorer_id TEXT NOT NULL,
+      mint TEXT NOT NULL, PRIMARY KEY (week, explorer_id, mint),
+      FOREIGN KEY (explorer_id, mint) REFERENCES collections(explorer_id, mint)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS weekly_captures_explorer ON weekly_captures(explorer_id, week);
+    CREATE TABLE IF NOT EXISTS sanctuaries (
+      explorer_id TEXT PRIMARY KEY REFERENCES explorers(id), habitat TEXT NOT NULL,
+      published INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS sanctuary_residents (
+      explorer_id TEXT NOT NULL REFERENCES sanctuaries(explorer_id), mint TEXT NOT NULL,
+      slot INTEGER NOT NULL CHECK (slot >= 0 AND slot < ${SANCTUARY_LIMIT}),
+      PRIMARY KEY (explorer_id, mint), UNIQUE (explorer_id, slot),
+      FOREIGN KEY (explorer_id, mint) REFERENCES collections(explorer_id, mint)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS collections_explorer_date ON collections(explorer_id, collected_at DESC, mint);
     CREATE TABLE IF NOT EXISTS allowances (
       bucket TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL
     ) STRICT;
@@ -215,12 +238,14 @@ export function openStore(path: string) {
     return { detail, discovery: discovery(row), first: firstDiscovery, collected };
   }
 
-  function collection(id: string, limit = 48, offset = 0): CollectionItem[] {
+  function collection(id: string, limit = 48, offset = 0, search = ""): CollectionItem[] {
+    const term = search.toLowerCase();
     const rows = db.prepare(`
       SELECT s.data, s.registered_at, s.current_observation AS observation, c.collected_at, f.explorer_id = c.explorer_id AS first
       FROM collections c JOIN registry s ON s.mint = c.mint JOIN first_discoveries f ON f.mint = c.mint
-      WHERE c.explorer_id = ? ORDER BY c.collected_at DESC, c.mint LIMIT ? OFFSET ?
-    `).all(id, limit, offset) as CollectionRow[];
+      WHERE c.explorer_id = ? AND (? = '' OR s.mint = ? OR instr(lower(json_extract(s.data, '$.name')), ?) > 0 OR instr(lower(json_extract(s.data, '$.symbol')), ?) > 0)
+      ORDER BY c.collected_at DESC, c.mint LIMIT ? OFFSET ?
+    `).all(id, term, search, term, term, limit, offset) as CollectionRow[];
     return rows.map((row) => ({ detail: specimen(row), collectedAt: iso(row.collected_at), first: Boolean(row.first) }));
   }
 
@@ -229,11 +254,119 @@ export function openStore(path: string) {
     return row ? { day: row.day, habitat: row.habitat, surveyedAt: row.surveyed_at, signals: JSON.parse(row.signals) as Signal[] } : null;
   }
 
+  function weekly(now: number): WeeklyRoute | null {
+    const row = db.prepare("SELECT week, targets FROM weekly_routes WHERE week = ?").get(weekKey(now));
+    return row ? { week: row.week as string, targets: JSON.parse(row.targets as string) as WeeklyTarget[] } : null;
+  }
+
+  function ensureWeekly(now: number) {
+    const existing = weekly(now);
+    if (existing) return existing;
+    const week = weekKey(now);
+    const starts = weekStart(now);
+    const candidates = HABITAT_IDS.map((habitat) => {
+      const row = db.prepare("SELECT observed_at, signals FROM surveys WHERE habitat = ? AND observed_at BETWEEN ? AND ?")
+        .get(habitat, starts, now) as SurveyRow | undefined;
+      if (!row) return [];
+      return (JSON.parse(row.signals) as Signal[])
+        .map((signal) => ({ habitat, surveyedAt: iso(row.observed_at), signal, key: digest(`${week}:${habitat}:${signal.mint}`) }))
+        .sort((a, b) => a.key.localeCompare(b.key))
+        .map(({ habitat: water, surveyedAt, signal }) => ({ habitat: water, surveyedAt, signal }));
+    });
+    // A mint anchors at most one leg. Backtrack if two waters share their only viable specimen.
+    function assemble(index: number, used: Set<string>): WeeklyTarget[] | null {
+      if (index === HABITAT_IDS.length) return [];
+      for (const candidate of candidates[index]) {
+        if (used.has(candidate.signal.mint)) continue;
+        used.add(candidate.signal.mint);
+        const remaining = assemble(index + 1, used);
+        if (remaining) return [candidate, ...remaining];
+        used.delete(candidate.signal.mint);
+      }
+      return null;
+    }
+    if (candidates.some((list) => !list.length)) return null;
+    const targets = assemble(0, new Set());
+    if (!targets) return null;
+    db.prepare("INSERT OR IGNORE INTO weekly_routes VALUES (?, ?, ?)").run(week, starts, JSON.stringify(targets));
+    return weekly(now);
+  }
+
+  function sanctuary(id: string): Sanctuary {
+    const row = db.prepare("SELECT habitat, published FROM sanctuaries WHERE explorer_id = ?").get(id);
+    const residents = db.prepare(`SELECT r.data, r.registered_at, r.current_observation AS observation
+      FROM sanctuary_residents s JOIN registry r ON r.mint = s.mint WHERE s.explorer_id = ? ORDER BY s.slot`).all(id) as RegistryRow[];
+    return { habitat: row?.habitat as Habitat ?? "reef", published: Boolean(row?.published), residents: residents.map(specimen) };
+  }
+
+  function leaders(now: number, period: "global" | "weekly"): BoardEntry[] {
+    const start = period === "weekly" ? weekStart(now) : 0;
+    return db.prepare(`
+      WITH first_waters AS (
+        SELECT c.explorer_id, d.habitat, MIN(c.collected_at) AS first_at
+        FROM collections c JOIN discoveries d ON d.mint = c.mint AND d.explorer_id = c.explorer_id
+        GROUP BY c.explorer_id, d.habitat
+      ), habit_totals AS (
+        SELECT explorer_id, count(*) AS habitats FROM first_waters WHERE first_at BETWEEN ? AND ? GROUP BY explorer_id
+      ), entries AS (
+        SELECT c.explorer_id, count(*) AS finds, count(f.mint) AS firsts
+        FROM collections c LEFT JOIN first_discoveries f ON f.mint = c.mint AND f.explorer_id = c.explorer_id
+        WHERE c.collected_at BETWEEN ? AND ? GROUP BY c.explorer_id
+      ), finished AS (
+        SELECT c.explorer_id, c.week FROM weekly_captures c JOIN weekly_routes w ON w.week = c.week
+        WHERE w.starts_at BETWEEN ? AND ? GROUP BY c.explorer_id, c.week
+        HAVING count(*) = json_array_length(w.targets)
+      ), routes AS (
+        SELECT explorer_id, count(*) AS routes FROM finished GROUP BY explorer_id
+      ), totals AS (
+        SELECT e.handle, COALESCE(n.finds, 0) AS finds, COALESCE(n.firsts, 0) AS firsts,
+          COALESCE(h.habitats, 0) AS habitats, COALESCE(r.routes, 0) AS routes
+        FROM explorers e LEFT JOIN entries n ON n.explorer_id = e.id
+        LEFT JOIN habit_totals h ON h.explorer_id = e.id LEFT JOIN routes r ON r.explorer_id = e.id WHERE e.handle IS NOT NULL
+      ), scores AS (
+        SELECT *, finds * ${POINTS.find} + firsts * ${POINTS.first} + habitats * ${POINTS.habitat} + routes * ${POINTS.weekly} AS score FROM totals
+      )
+      SELECT handle, finds, firsts, habitats, routes, score, RANK() OVER (ORDER BY score DESC) AS place
+      FROM scores WHERE score > 0 ORDER BY score DESC, handle LIMIT 50
+    `).all(start, now, start, now, start, now) as BoardEntry[];
+  }
+
+  function collectionWatch(id: string, now: number): CollectionWatch {
+    const totals = { fresh: 0, cached: 0, unavailable: 0 };
+    const rows = db.prepare(`
+      SELECT CASE WHEN r.current_at BETWEEN ? AND ? THEN 'fresh'
+                  WHEN r.current_at BETWEEN ? AND ? THEN 'cached' ELSE 'unavailable' END AS status, count(*) AS count
+      FROM collections c JOIN registry r ON r.mint = c.mint WHERE c.explorer_id = ? GROUP BY status
+    `).all(now - FRESH_FOR + 1, now, now - DAY + 1, now, id) as { status: keyof typeof totals; count: number }[];
+    for (const row of rows) totals[row.status] = row.count;
+    const candidates = db.prepare(`
+      SELECT r.mint, json_extract(r.data, '$.name') AS name, r.current_observation AS current,
+        (SELECT o.data FROM observations o WHERE o.mint = r.mint AND o.observed_at <= r.current_at - ?
+         AND o.observed_at >= r.current_at - ? ORDER BY o.observed_at DESC LIMIT 1) AS earlier
+      FROM collections c JOIN registry r ON r.mint = c.mint
+      WHERE c.explorer_id = ? AND r.current_at > ? AND r.current_at <= ? ORDER BY r.current_at DESC LIMIT 100
+    `).all(FRESH_FOR, WEEK, id, now - DAY, now) as { mint: string; name: string; current: string; earlier: string | null }[];
+    const changes: CollectionWatch["changes"] = [];
+    for (const entry of candidates) {
+      if (!entry.earlier) continue;
+      const current = JSON.parse(entry.current) as HabitatObservation;
+      const earlier = JSON.parse(entry.earlier) as HabitatObservation;
+      const change = significantChange(current, earlier);
+      const status = readingStatus(current.observedAt, now);
+      if (change && status !== "unavailable") changes.push({ mint: entry.mint, name: entry.name, ...change,
+        observedAt: current.observedAt, comparedAt: earlier.observedAt, status });
+      if (changes.length === 6) break;
+    }
+    return { totals, changes, status: totals.fresh ? "fresh" : totals.cached ? "cached" : "unavailable" };
+  }
+
   function progress(id: string | undefined, now: number): Progress {
     const today = daily(now);
+    const route = weekly(now);
     const habitats: Progress["habitats"] = { shoals: 0, reef: 0, storm: 0, deep: 0 };
     const summary: Progress = {
       total: 0, firsts: 0, expeditions: 0, habitats,
+      weekly: { week: weekKey(now), seen: [], goal: route?.targets.length ?? 0, completed: 0 },
       daily: { day: expeditionDay(now), habitat: expeditionHabitat(now), goal: today?.signals.length ?? 0, seen: [] },
     };
     if (!id) return summary;
@@ -255,13 +388,23 @@ export function openStore(path: string) {
     `).get(id)?.n ?? 0);
     summary.daily.seen = (db.prepare("SELECT mint FROM daily_captures WHERE day = ? AND explorer_id = ?")
       .all(summary.daily.day, id) as { mint: string }[]).map(({ mint }) => mint);
+    summary.weekly.seen = (db.prepare("SELECT mint FROM weekly_captures WHERE week = ? AND explorer_id = ?")
+      .all(summary.weekly.week, id) as { mint: string }[]).map(({ mint }) => mint);
+    summary.weekly.completed = Number(db.prepare(`
+      SELECT count(*) AS n FROM (
+        SELECT c.week FROM weekly_captures c JOIN weekly_routes w ON w.week = c.week
+        WHERE c.explorer_id = ? GROUP BY c.week HAVING count(*) = json_array_length(w.targets)
+      )
+    `).get(id)?.n ?? 0);
     return summary;
   }
 
   function recordDiscovery(token: string | undefined, habitat: Habitat, mint: string, invite: string | undefined, now: number, capture: boolean) {
     const expedition = capture ? daily(now) : null;
     const dailyTarget = expedition?.habitat === habitat && expedition.signals.some((signal) => signal.mint === mint);
-    if (!dailyTarget && !survey(habitat, now).signals.some((signal) => signal.mint === mint)) throw new StoreError("unavailable");
+    const route = capture ? weekly(now) : null;
+    const weeklyTarget = route?.targets.some((target) => target.habitat === habitat && target.signal.mint === mint);
+    if (!dailyTarget && !weeklyTarget && !survey(habitat, now).signals.some((signal) => signal.mint === mint)) throw new StoreError("unavailable");
     const existing = actor(token, now);
     const explorer = existing ?? guest(invite);
     if (existing && !existing.handle && !db.prepare("SELECT 1 FROM discoveries WHERE explorer_id = ?").get(existing.id)) {
@@ -275,6 +418,7 @@ export function openStore(path: string) {
       newCollection = db.prepare("INSERT OR IGNORE INTO collections VALUES (?, ?, ?)").run(explorer.id, mint, now).changes === 1;
       db.prepare("INSERT OR IGNORE INTO habitat_captures VALUES (?, ?, ?)").run(explorer.id, mint, habitat);
       if (dailyTarget && expedition) db.prepare("INSERT OR IGNORE INTO daily_captures VALUES (?, ?, ?)").run(expedition.day, explorer.id, mint);
+      if (weeklyTarget && route) db.prepare("INSERT OR IGNORE INTO weekly_captures VALUES (?, ?, ?)").run(route.week, explorer.id, mint);
     }
     return {
       finding: { ...finding(explorer.id, mint), newDiscovery: recorded.changes === 1 },
@@ -286,6 +430,41 @@ export function openStore(path: string) {
     close: () => db.close(),
     survey,
     daily,
+    weekly,
+    ensureWeekly,
+    leaders,
+    sanctuary,
+    collectionWatch,
+    publicSanctuary(handle: string): Sanctuary | null {
+      const rows = db.prepare(`SELECT s.habitat, r.data, r.registered_at, r.current_observation AS observation
+        FROM sanctuaries s JOIN explorers e ON s.explorer_id = e.id
+        LEFT JOIN sanctuary_residents f ON f.explorer_id = s.explorer_id LEFT JOIN registry r ON r.mint = f.mint
+        WHERE e.handle = ? AND s.published = 1 ORDER BY f.slot`).all(handle) as
+        ({ habitat: Habitat } & (RegistryRow | { data: null; registered_at: null; observation: null }))[];
+      if (!rows.length) return null;
+      return { habitat: rows[0].habitat, published: true, residents: rows.flatMap((row) => row.data !== null ? [specimen(row)] : []) };
+    },
+    saveSanctuary(token: string | undefined, habitat: Habitat, mints: string[], publish: boolean, now: number) {
+      return transaction(() => {
+        const owner = actor(token, now);
+        if (!owner) throw new StoreError("session");
+        const found = db.prepare("SELECT 1 FROM collections WHERE explorer_id = ? AND mint = ?");
+        if (mints.length > SANCTUARY_LIMIT || mints.length !== new Set(mints).size
+          || (publish && !owner.handle) || mints.some((mint) => !found.get(owner.id, mint))) throw new StoreError("sanctuary");
+        db.prepare(`INSERT INTO sanctuaries VALUES (?, ?, ?)
+          ON CONFLICT(explorer_id) DO UPDATE SET habitat = excluded.habitat, published = excluded.published`)
+          .run(owner.id, habitat, Number(publish));
+        db.prepare("DELETE FROM sanctuary_residents WHERE explorer_id = ?").run(owner.id);
+        const add = db.prepare("INSERT INTO sanctuary_residents VALUES (?, ?, ?)");
+        mints.forEach((mint, slot) => add.run(owner.id, mint, slot));
+        return sanctuary(owner.id);
+      });
+    },
+    trackedCollection(id: string, now: number) {
+      return db.prepare(`SELECT r.mint, r.pool FROM collections c JOIN registry r ON r.mint = c.mint
+        WHERE c.explorer_id = ? AND (r.current_at IS NULL OR r.current_at < ?)
+        ORDER BY r.current_at, r.mint LIMIT 20`).all(id, now - FRESH_FOR) as { mint: string; pool: string }[];
+    },
     progress,
     ensureDaily(candidate: Survey, now: number) {
       const existing = daily(now);
@@ -323,14 +502,15 @@ export function openStore(path: string) {
         }
       });
     },
-    browse(limit: number, offset: number, search = "") {
+    browse(limit: number, offset: number, search = "", missingFor?: string) {
       const selection = search.toLowerCase();
       const rows = db.prepare(`
-        SELECT data, registered_at, current_observation AS observation FROM registry
-        WHERE ? = '' OR mint = ? OR instr(lower(json_extract(data, '$.name')), ?) > 0
-          OR instr(lower(json_extract(data, '$.symbol')), ?) > 0
+        SELECT data, registered_at, current_observation AS observation FROM registry r
+        WHERE (? = '' OR mint = ? OR instr(lower(json_extract(data, '$.name')), ?) > 0
+          OR instr(lower(json_extract(data, '$.symbol')), ?) > 0)
+        AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM collections c WHERE c.explorer_id = ? AND c.mint = r.mint))
         ORDER BY registered_at DESC, mint LIMIT ? OFFSET ?
-      `).all(selection, search, selection, selection, limit, offset) as RegistryRow[];
+      `).all(selection, search, selection, selection, missingFor ?? null, missingFor ?? null, limit, offset) as RegistryRow[];
       return rows.map(specimen);
     },
     guideProgress(explorer: string | undefined, mints: string[]) {
@@ -358,7 +538,8 @@ export function openStore(path: string) {
         JOIN first_discoveries f ON f.mint = d.mint WHERE child.invited_by = ?
         ORDER BY d.discovered_at DESC, d.rowid DESC LIMIT 18
       `).all(explorer.id) as TrailRow[];
-      return { handle, invite: explorer.invite, collection: collection(explorer.id, limit, offset),
+      return { handle, invite: explorer.invite, progress: progress(explorer.id, Date.now()),
+        hasSanctuary: Boolean(db.prepare("SELECT 1 FROM sanctuaries WHERE explorer_id = ? AND published = 1").get(explorer.id)), collection: collection(explorer.id, limit, offset),
         trail: trail.map((row) => ({ ...discovery(row), name: row.name })) };
     },
     discover(token: string | undefined, habitat: Habitat, mint: string, invite: string | undefined, now: number) {

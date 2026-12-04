@@ -1,3 +1,4 @@
+import type { WeeklyProgress } from "./living.ts";
 import type { HabitatObservation } from "@spore/shared/habitat";
 import { HABITAT_IDS, type Finding, type Habitat, type Signal, type Survey } from "./ecosystem.ts";
 
@@ -7,10 +8,11 @@ export type Progress = {
   firsts: number;
   expeditions: number;
   habitats: Record<Habitat, number>;
+  weekly: WeeklyProgress;
   daily: { day: string; habitat: Habitat; goal: number; seen: string[] };
 };
 
-export type DiveSurvey = Survey & { collected: string[]; expedition: DailyExpedition | null; progress: Progress };
+export type DiveSurvey = Survey & { collected: string[]; expedition: DailyExpedition | null; weeklyTarget: Signal | null; progress: Progress };
 export type Catch = Finding & { newCollection: boolean; progress: Progress };
 
 export const UTC_DAY = 86_400_000;
@@ -28,6 +30,11 @@ export function achievements(progress: Progress) {
     ...(progress.total >= 10 ? ["Ten species found"] : []),
     ...(progress.firsts > 0 ? ["First finder"] : []),
     ...(HABITAT_IDS.every((habitat) => progress.habitats[habitat] > 0) ? ["Four habitats explored"] : []),
+    ...(progress.expeditions >= 1 ? ["Daily explorer"] : []),
+    ...(progress.expeditions >= 7 ? ["Seven daily expeditions"] : []),
+    ...(progress.weekly.completed >= 1 ? ["Weekly pathfinder"] : []),
+    ...(progress.weekly.completed >= 5 ? ["Five weekly expeditions"] : []),
+    ...(HABITAT_IDS.every((habitat) => progress.habitats[habitat] >= 8) ? ["Naturalist of every habitat"] : []),
     ...(progress.daily.goal > 0 && progress.daily.seen.length === progress.daily.goal ? ["Daily expedition complete"] : []),
   ];
 }

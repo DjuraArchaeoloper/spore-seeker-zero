@@ -6,6 +6,14 @@ Drag empty water to search a habitat. Press and hold a moving creature, then fol
 
 The first visit opens on the title screen. After entering, the game remembers the last habitat in this browser. The habitat map opens over the dive. Today’s dive marks up to three species from an eligible CoinGecko survey and keeps that route fixed until midnight UTC. Previously collected species can still count toward the day’s route. My Journal shows habitat milestones, discovery achievements, and completed daily routes.
 
+## The living world
+
+- **Journal** shows your permanent explorer rank, the next requirements, habitat milestones, and significant biological changes. Discoveries, explored habitats, and completed daily or weekly routes move ranks forward. The Field Guide can filter to silhouettes missing from your Journal.
+- **Expeditions** opens the four-leg weekly route, pinned from the first eligible set of CoinGecko habitat surveys that week. The route turns over Monday at 00:00 UTC. Once pinned, its marked specimens remain playable even if CoinGecko is temporarily unavailable. A new route waits for eligible surveys from all four habitats.
+- **Standings** list the top 50 named explorers globally or for the current week. A first-ever Journal entry earns 10, a world-first adds 15, your first new find in a habitat adds 12, and finishing one weekly route earns 35. Retry captures, invitations, and daily repeats cannot inflate these scores. The same score shares a place. Existing verified collections carry forward when a guest names their expedition. Capture requests are rate-limited per explorer. A player can still automate valid play within those limits.
+- **Sanctuary** lets guests and named explorers choose a habitat and up to six collected creatures. It stays private by default. Named explorers can publish or withdraw a link from the editor.
+- **Observations** use the species’ pinned pool. Journal readings are fresh for 30 minutes, cached for up to 24 hours, and unavailable after that. Significant changes compare two archived observations at least 30 minutes apart. Missing fields never become zero and old readings never overwrite newer ones. The game retains the last recorded appearance when a new reading is unavailable.
+
 ## Run locally
 
 Use Node.js 24 and run these commands from the repository root on `feat/wild`.

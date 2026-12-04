@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Footer, Topbar } from "./Shell";
 import "./wild.css";
 import "./game.css";
+import "./living.css";
 
 export const metadata: Metadata = {
   title: { default: "SPØR WILD · The Wilds", template: "%s · SPØR WILD" },

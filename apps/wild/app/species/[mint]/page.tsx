@@ -45,7 +45,7 @@ export default async function SpeciesPage({ params, searchParams }: Props) {
       </div>
       <Share label="Share this species" path={`/species/${mint}`} />
     </div>
-    <Evolution detail={detail} initial={store.evolution(mint)} habitat={first?.habitat ?? "reef"} />
+    <Evolution detail={detail} asOf={Date.now()} initial={store.evolution(mint)} habitat={first?.habitat ?? "reef"} />
     <section className="discovery-banner" aria-labelledby="finder-title">
       <span className="finder-medal"><Icon name="brand" size={42} /></span>
       <div><p className="overline">First contact</p><h2 id="finder-title">{first ? <DiscoveryCredit record={first} /> : "Waiting to be found"}</h2>

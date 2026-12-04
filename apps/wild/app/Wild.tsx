@@ -4,6 +4,7 @@ import Link from "next/link";
 import { COINGECKO_ATTRIBUTION_URL } from "@spore/shared/habitat";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { HABITATS, HABITAT_IDS, isHabitat, rarity, type Habitat } from "../lib/ecosystem";
+import { explorerRank, readingLabel, readingStatus } from "../lib/living";
 import { achievements, nextMilestone, observationNote, type Catch, type DiveSurvey, type Progress } from "../lib/play";
 import { expedition, invitationFromLocation } from "./client";
 import { GameDialog } from "./GameDialog";
@@ -40,7 +41,7 @@ function CatchPlate({ caught, close, awards }: { caught: Catch; close: () => voi
         <p className="catch-taxonomy"><span dir="auto">{species.symbol}</span> <span>·</span> {form.shape}{form.iridescent ? " · Iridescent morph" : ""}</p>
         <div className="catch-observation">
           <p>{fact ?? form.note}</p>
-          {fact && observation && <small>CoinGecko observation · {date.format(new Date(observation.observedAt))} UTC</small>}
+          {fact && observation && <small>CoinGecko · {readingLabel[readingStatus(observation.observedAt, Date.now())]} · {date.format(new Date(observation.observedAt))} UTC</small>}
         </div>
         {first && <p className="catch-earned"><Icon name="brand" size={15} /> Your first finder mark is on this species.</p>}
         {!first && elusive && caught.newCollection && <p className="catch-earned"><Icon name="check" size={15} /> Added to your journal</p>}
@@ -84,11 +85,13 @@ export function Wild({ initialHabitat, inviter, direct }: { initialHabitat: Habi
   const targets = useMemo(() => new Set(
     survey?.expedition?.habitat === habitat ? survey.expedition.signals.map(({ mint }) => mint) : [],
   ), [habitat, survey?.expedition]);
+  const weeklyTargets = useMemo(() => new Set(survey?.weeklyTarget && !progress?.weekly.seen.includes(survey.weeklyTarget.mint)
+    ? [survey.weeklyTarget.mint] : []), [survey?.weeklyTarget, progress?.weekly.seen]);
   const captured = useMemo(() => {
-    const seen = new Set(survey?.progress.daily.seen ?? []);
-    const hidden = (survey?.collected ?? []).filter((mint) => !targets.has(mint) || seen.has(mint));
+    const seen = new Set(progress?.daily.seen ?? []);
+    const hidden = (survey?.collected ?? []).filter((mint) => ((!targets.has(mint) || seen.has(mint)) && !weeklyTargets.has(mint)));
     return new Set([...hidden, ...removed]);
-  }, [removed, survey, targets]);
+  }, [removed, survey, targets, weeklyTargets, progress?.daily.seen]);
   const count = progress?.habitats[habitat] ?? 0;
   const next = nextMilestone(count);
   const swimming = survey?.signals.some(({ mint }) => !captured.has(mint));
@@ -194,9 +197,13 @@ export function Wild({ initialHabitat, inviter, direct }: { initialHabitat: Habi
       const amount = result.progress.habitats[habitat];
       const earned = new Set(progress ? achievements(progress) : []);
       const unlocked = achievements(result.progress).filter((item) => !earned.has(item));
-      const badge = unlocked.includes(DAILY_AWARD) ? DAILY_AWARD : unlocked[0];
+      const completedWeek = result.progress.weekly.completed > (progress?.weekly.completed ?? 0);
+      const rank = explorerRank(result.progress);
+      const oldRank = progress ? explorerRank(progress).name : "Tidewalker";
+      const badge = unlocked.includes(DAILY_AWARD) ? DAILY_AWARD : completedWeek ? null : unlocked[0];
       const milestone = next !== undefined && amount >= next ? `${amount} species found in ${theme.name}` : null;
-      setAwards([milestone, badge].filter((value): value is string => Boolean(value)));
+      setAwards([rank.name !== oldRank ? `Promoted to ${rank.name}` : null,
+        completedWeek ? "Weekly expedition complete" : null, milestone, badge].filter((value): value is string => Boolean(value)));
       setProgress(result.progress);
       setRemoved((history) => new Set([...history, mint]));
       setCaught(result);
@@ -223,7 +230,7 @@ export function Wild({ initialHabitat, inviter, direct }: { initialHabitat: Habi
     {arrived === false && <Opening enter={enter} inviter={inviter} />}
     {arrived && <section className="dive-hero" ref={section} aria-label={theme.name}>
       <Dive habitat={habitat} signals={survey?.signals ?? emptySignals} captured={captured}
-        daily={targets} unavailable={offline} onCapture={capture} onRoam={() => setError("")} />
+        daily={targets} weekly={weeklyTargets} unavailable={offline} onCapture={capture} onRoam={() => setError("")} />
       <div className="dive-shade" aria-hidden="true" />
       <div className="dive-heading wrap">
         <div className="dive-place" key={habitat}>
@@ -231,9 +238,13 @@ export function Wild({ initialHabitat, inviter, direct }: { initialHabitat: Habi
           <h1>{theme.name}</h1>
           {inviter && <Link className="companion" href={`/explorers/${inviter}`}>With @{inviter}’s spore</Link>}
         </div>
+        <div className="dive-mission">
         {daily && (daily.habitat !== habitat
           ? <button className="daily-route" disabled={pending} onClick={() => travel(daily.habitat)}>{expeditionBadge}</button>
           : <div className="daily-route" data-complete={dailyComplete}>{expeditionBadge}</div>)}
+        {(survey || offline) && <Link href="/expeditions" className="weekly-hud"><Icon name="laurel" size={16} />
+          <span>Weekly route{progress?.weekly.goal ? ` · ${progress.weekly.seen.length}/${progress.weekly.goal}` : ""}</span></Link>}
+        </div>
       </div>
       {!swimming && !caught && <div className="water-status">
         {!offline && !survey && <i className="sonar" aria-hidden="true" />}
@@ -249,6 +260,8 @@ export function Wild({ initialHabitat, inviter, direct }: { initialHabitat: Habi
         <div className="dive-meta">
           <Link href="/collection"><strong>{count}</strong>{next ? ` / ${next} to milestone` : " found here"}</Link>
           {survey?.status === "cached" && <span>Last known sightings</span>}
+          {survey?.status === "live" && <span className="fresh-sightings">Fresh sightings</span>}
+          {offline && <span>Survey unavailable</span>}
         </div>
         <button className="dive-sound icon-button" aria-label="Sound" title="Sound" aria-pressed={audible} onClick={() => {
           const nextSound = !audible;

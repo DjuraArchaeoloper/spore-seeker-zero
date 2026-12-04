@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { habitatUsd, type HabitatObservation } from "@spore/shared/habitat";
 import { rarity, type CatalogueSpecies, type Evolution as Readings, type Habitat } from "../lib/ecosystem";
+import { readingLabel, readingStatus, significantChange } from "../lib/living";
 import { Portrait } from "./Specimen";
 import { describe } from "./dive/anatomy";
 import { Icon } from "./Icons";
@@ -45,12 +46,12 @@ function expression(chosen: HabitatObservation | null, baseline: HabitatObservat
   };
 }
 
-export function Evolution({ detail, initial, habitat }: { detail: CatalogueSpecies; initial: Readings; habitat: Habitat }) {
+export function Evolution({ detail, initial, habitat, asOf }: { detail: CatalogueSpecies; initial: Readings; habitat: Habitat; asOf: number }) {
   const { species } = detail;
   const [readings, setReadings] = useState(initial);
   const [view, setView] = useState<"current" | "earlier">("current");
   const [refreshing, setRefreshing] = useState(false);
-  const [checkedAt, setCheckedAt] = useState(0);
+  const [checkedAt, setCheckedAt] = useState(asOf);
   const [attempt, setAttempt] = useState(0);
   const replayTimer = useRef<number | undefined>(undefined);
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -65,9 +66,9 @@ export function Evolution({ detail, initial, habitat }: { detail: CatalogueSpeci
     reserveUsd: reading.reserveUsd ?? earlier.reserveUsd,
     transactions24h: reading.transactions24h ?? earlier.transactions24h,
   } : reading;
-  const isOld = latest && checkedAt - Date.parse(latest.observedAt) >= 30 * 60_000;
-  const source = view === "earlier" ? (readings.earlier ? "Archived survey" : "Historical hourly bars")
-    : isOld ? "Last recorded reading" : "Latest recorded reading";
+  const freshness = readingStatus(latest?.observedAt, checkedAt);
+  const verifiedChange = freshness !== "unavailable" ? significantChange(latest, readings.earlier) : null;
+  const source = view === "earlier" ? (readings.earlier ? "Archived survey" : "Historical hourly bars") : readingLabel[freshness];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -127,8 +128,8 @@ export function Evolution({ detail, initial, habitat }: { detail: CatalogueSpeci
         <Portrait encounter={encounter} label={species.name + " organism"} observation={visual} />
       </div>
       <div className="evo-note">
-        <p className="overline">{view === "earlier" ? "Earlier observation" : isOld ? "Last seen" : "Latest observation"}</p>
-        <h2 id="evolution-title">{form}</h2>
+        <p className="overline">{source}</p>
+        <h2 id="evolution-title">{view === "current" && verifiedChange ? verifiedChange.label : form}</h2>
         {reading && <time dateTime={reading.observedAt}>{when(reading.observedAt)}</time>}
       </div>
     </div>
@@ -145,6 +146,7 @@ export function Evolution({ detail, initial, habitat }: { detail: CatalogueSpeci
         <button className="icon-button" aria-label="Refresh observation" disabled={refreshing} onClick={() => setAttempt((value) => value + 1)}><Icon name="refresh" size={17} /></button>
       </div>
     </div>
+    {view === "current" && verifiedChange && <p className="species-change-note"><Icon name="wave" size={17} /> {verifiedChange.detail}</p>}
     <div className="evo-source">
       <details>
         <summary>About this observation</summary>
@@ -157,7 +159,7 @@ export function Evolution({ detail, initial, habitat }: { detail: CatalogueSpeci
         <a className="quiet-link" href={`https://www.geckoterminal.com/solana/pools/${species.pool}`} target="_blank" rel="noreferrer">Source pool <Icon name="external" size={13} /></a>
       </details>
       {!earlier && <p className="note">Check back when an earlier reading is available to compare.</p>}
-      {isOld && view === "current" && <p className="note">{source} while the current is quiet.</p>}
+      {freshness === "unavailable" && view === "current" && latest && <p className="note">Showing the last recorded appearance while a new reading is unavailable.</p>}
     </div>
   </section>;
 }

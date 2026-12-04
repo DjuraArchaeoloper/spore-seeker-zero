@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { explorerRank } from "../../../lib/living";
 import { notFound } from "next/navigation";
 import { getStore } from "../../../lib/server/store";
 import { handleOf } from "../../../lib/server/auth";
@@ -25,9 +27,11 @@ export default async function ExplorerPage({ params, searchParams }: Props) {
       <div className="expedition-inscription">
         <p className="overline"><Icon name="brand" size={16} /> A shared expedition</p>
         <h1>@{profile.handle}</h1>
+        <p className="public-rank"><Icon name="laurel" size={17} /> {explorerRank(profile.progress).name}</p>
         <p>Carry this explorer’s spore into the Wilds. What you find can become part of their story.</p>
         <div className="actions">
           <a className="primary" href={`/?spore=${profile.invite}`}><Icon name="radar" size={18} /> Follow this spore</a>
+          {profile.hasSanctuary && <Link className="secondary" href={`/explorers/${handle}/sanctuary`}><Icon name="leaf" size={17} /> Visit sanctuary</Link>}
           <Share label="Share invitation" path={`/?spore=${profile.invite}`} />
         </div>
       </div>

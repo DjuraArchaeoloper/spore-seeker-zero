@@ -60,9 +60,14 @@ export function SpeciesTile({ detail, first = false, collectedAt }: {
   </Link>;
 }
 
-export function Pagination({ path, page, more, search }: { path: string; page: number; more: boolean; search?: string }) {
+export function Pagination({ path, page, more, search, filter }: { path: string; page: number; more: boolean; search?: string; filter?: string }) {
   if (page <= 1 && !more) return null;
-  const target = (index: number) => `${path}?page=${index}${search ? "&q=" + encodeURIComponent(search) : ""}`;
+  const target = (index: number) => {
+    const params = new URLSearchParams({ page: String(index) });
+    if (search) params.set("q", search);
+    if (filter) params.set("filter", filter);
+    return `${path}?${params}`;
+  };
   return <nav className="pagination" aria-label="Result pages">
     {page > 1 && <Link href={target(page - 1)}><Icon name="left" size={14} /> Previous page</Link>}
     {more && <Link href={target(page + 1)}>Next page <Icon name="right" size={14} /></Link>}
