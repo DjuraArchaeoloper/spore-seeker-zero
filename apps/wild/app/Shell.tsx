@@ -19,7 +19,8 @@ export function Topbar() {
 
 export function Footer() {
   return <footer className="wrap footer"><span>SPØR WILD</span>
-    <a href={COINGECKO_ATTRIBUTION_URL} target="_blank" rel="noreferrer">Data by CoinGecko <Icon name="external" size={13} /></a>
+    <div><Link href="/policies">Terms and privacy</Link>
+      <a href={COINGECKO_ATTRIBUTION_URL} target="_blank" rel="noreferrer">Data provided by CoinGecko <Icon name="external" size={13} /></a></div>
   </footer>;
 }
 

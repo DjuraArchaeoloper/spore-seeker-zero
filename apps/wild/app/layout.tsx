@@ -5,9 +5,14 @@ import "./wild.css";
 import "./game.css";
 import "./living.css";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: { default: "SPØR WILD · The Wilds", template: "%s · SPØR WILD" },
   description: "Every token is a species. Dive into alien waters and collect the life you discover.",
+  applicationName: "SPØR WILD",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "SPØR WILD", statusBarStyle: "black-translucent" },
 };
 
 export default function Layout({ children }: { children: ReactNode }) {

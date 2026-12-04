@@ -13,7 +13,7 @@ function Vista({ habitat, visible, onLoad }: { habitat: Habitat; visible: boolea
   return <picture className="scenery-vista" data-visible={visible}
     style={{ "--foreground": `url(/habitats/${habitat}-foreground.webp)` } as CSSProperties}>
     <source media="(max-width: 640px)" srcSet={habitatArt(habitat, "mobile")} />
-    <img ref={image} src={habitatArt(habitat)} alt="" draggable={false} onLoad={onLoad} decoding="async" />
+    <img ref={image} src={habitatArt(habitat)} alt="" draggable={false} onLoad={onLoad} decoding="async" fetchPriority={onLoad ? "high" : "auto"} />
   </picture>;
 }
 

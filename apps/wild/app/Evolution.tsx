@@ -151,7 +151,7 @@ export function Evolution({ detail, initial, habitat, asOf }: { detail: Catalogu
       <details>
         <summary>About this observation</summary>
         <p>Its DNA stays the same. Swaps affect motion, volume changes its glow, and price movement changes its color.</p>
-        {reading ? <dl className="study-metrics">
+        {reading && (view === "earlier" || freshness !== "unavailable") ? <dl className="study-metrics">
           <div><dt>Pool volume · 24h</dt><dd>{habitatUsd(reading.volume24hUsd)}</dd></div>
           <div><dt>Pool swaps · 24h</dt><dd>{reading.transactions24h === null ? "—" : compact.format(reading.transactions24h)}</dd></div>
           <div><dt>Price movement · 24h</dt><dd>{movement == null ? "—" : percent.format(movement / 100)}</dd></div>

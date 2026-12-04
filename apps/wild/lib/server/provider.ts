@@ -2,6 +2,7 @@ import { CoinGeckoHttpError, CoinGeckoRateLimit, createCoinGeckoOnchainClient } 
 import { HABITAT_IDS } from "../ecosystem.ts";
 import type { Evolution, Habitat, Survey } from "../ecosystem.ts";
 import { parseHabitat, parseHistorical, parsePoolObservations } from "../field.ts";
+import { log } from "./log.ts";
 import { getStore } from "./store.ts";
 
 const endpoints = {
@@ -24,6 +25,8 @@ async function providerJob(
   const store = getStore();
   if (!store.reserveProvider(job, Date.now())) return;
   const promise = (async () => {
+    const started = Date.now();
+    let status: number | string = "ok";
     let retryAt: number | null = null;
     let delay = minInterval;
     try {
@@ -31,25 +34,37 @@ async function providerJob(
     } catch (error) {
       if (error instanceof CoinGeckoRateLimit) retryAt = error.retryAt.getTime();
       delay = Math.max(minInterval, 60_000);
-      console.warn("[WILD] CoinGecko observation unavailable", error instanceof CoinGeckoHttpError ? error.status : error instanceof Error ? error.name : "unknown");
+      status = error instanceof CoinGeckoHttpError ? error.status : error instanceof CoinGeckoRateLimit ? 429 : error instanceof Error ? error.name : "unknown";
     } finally {
-      store.finishProvider(job, Date.now() + delay, retryAt);
-      ongoing.delete(job);
+      try {
+        store.finishProvider(job, Date.now() + delay, retryAt);
+      } finally {
+        ongoing.delete(job);
+        log(status === "ok" ? "info" : "warn", "provider.request", {
+          operation: job.startsWith("survey:") ? job : job.split(":")[0],
+          status, durationMs: Date.now() - started,
+        });
+      }
     }
   })();
   ongoing.set(job, promise);
   return promise;
 }
 
-export async function getSurvey(habitat: Habitat): Promise<Survey> {
+export async function getSurvey(habitat: Habitat, defer?: (refresh: () => Promise<void>) => void): Promise<Survey> {
   const store = getStore();
   const current = store.survey(habitat, Date.now());
   if (current.status === "live" && (current.signals.length || Date.now() - Date.parse(current.observedAt ?? "") < 60_000)) return current;
-  await providerJob(`survey:${habitat}`, 20_000, async (get) => {
+  const refresh = async () => providerJob(`survey:${habitat}`, 20_000, async (get) => {
     const data = await get(endpoints[habitat]);
     const now = Date.now();
     store.saveSurvey(habitat, parseHabitat(data, habitat, new Date(now).toISOString()), now);
   });
+  if (current.status === "cached" && current.signals.length && defer) {
+    defer(refresh);
+    return current;
+  }
+  await refresh();
   return store.survey(habitat, Date.now());
 }
 
@@ -73,7 +88,7 @@ export async function surveyWeekly() {
   const store = getStore();
   const route = store.ensureWeekly(Date.now());
   if (route) return route;
-  await Promise.all(HABITAT_IDS.map(getSurvey));
+  await Promise.all(HABITAT_IDS.map((habitat) => getSurvey(habitat)));
   return store.ensureWeekly(Date.now());
 }
 

@@ -14,6 +14,8 @@ The first visit opens on the title screen. After entering, the game remembers th
 - **Sanctuary** lets guests and named explorers choose a habitat and up to six collected creatures. It stays private by default. Named explorers can publish or withdraw a link from the editor.
 - **Observations** use the species’ pinned pool. Journal readings are fresh for 30 minutes, cached for up to 24 hours, and unavailable after that. Significant changes compare two archived observations at least 30 minutes apart. Missing fields never become zero and old readings never overwrite newer ones. The game retains the last recorded appearance when a new reading is unavailable.
 
+Deployment and recovery instructions are in the [public runbook](deploy/RUNBOOK.md).
+
 ## Run locally
 
 Use Node.js 24 and run these commands from the repository root on `feat/wild`.

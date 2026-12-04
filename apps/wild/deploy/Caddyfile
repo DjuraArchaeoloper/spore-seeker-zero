@@ -1,0 +1,26 @@
+{
+	admin off
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 15s
+			idle 2m
+		}
+		max_header_size 16KB
+	}
+}
+
+{$WILD_HOST} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+
+	@ops path /api/ops
+	respond @ops 404
+
+	request_body {
+		max_size 64KB
+	}
+	reverse_proxy wild:3000 {
+		header_up X-Wild-Client-IP {remote_host}
+	}
+}

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { sharingMetadata } from "../../../../lib/server/metadata";
 import { getStore } from "../../../../lib/server/store";
 import { handleOf } from "../../../../lib/server/auth";
 import { Icon } from "../../../Icons";
@@ -7,7 +8,11 @@ import { Share } from "../../../Share";
 import { SanctuaryHabitat } from "../../../sanctuary/Habitat";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Explorer Sanctuary" };
+export async function generateMetadata({ params }: { params: Promise<{ handle: string }> }) {
+  const { handle } = await params;
+  if (!handleOf(handle) || !getStore().publicSanctuary(handle)) return { title: "Explorer Sanctuary", robots: { index: false } };
+  return sharingMetadata(`/explorers/${handle}/sanctuary`, `@${handle}’s Sanctuary`, "Visit a living habitat of collected species in SPØR WILD.", true);
+}
 
 export default async function PublicSanctuary({ params }: { params: Promise<{ handle: string }> }) {
   const { handle } = await params;

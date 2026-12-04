@@ -234,3 +234,8 @@ body:has([data-arrival="opening"]) .game-nav { visibility: hidden; }
   .scenery-light { animation: none; }
   [data-place="storm"] .scenery-light { animation: none; }
 }
+
+.dive-meta > a.dive-provider { min-height: 0; text-decoration: underline; text-underline-offset: 2px; font-size: 10px; }
+@media (max-width: 360px) { .dive-meta > a.dive-provider { font-size: 9px; } }
+.opening-terms { margin-top: 8px; font-size: 12px; line-height: 1.35; color: #c7d5c6; }
+.opening-terms a { color: var(--chlorophyll); text-underline-offset: 3px; }

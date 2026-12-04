@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { isCanonicalSolanaAddress } from "@spore/shared/habitat";
 import { HABITATS, RARITY_RULE } from "../../../lib/ecosystem";
+import { sharingMetadata } from "../../../lib/server/metadata";
 import { getStore } from "../../../lib/server/store";
 import { DiscoveryCredit, DiscoveryRow, Pagination, when } from "../../Shell";
 import { Evolution } from "../../Evolution";
@@ -20,11 +21,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!detail) return {};
   const name = detail.species.name;
   const description = `Meet ${name}, a living species in SPØR WILD.`;
-  const origin = process.env.WILD_PUBLIC_ORIGIN;
-  return { title: name, description, openGraph: {
-    title: `${name} · SPØR WILD`, description,
-    ...(origin ? { url: new URL(`/species/${mint}`, origin), images: [new URL("/habitats/reef.webp", origin)] } : {}),
-  } };
+  return sharingMetadata(`/species/${mint}`, name, description);
 }
 
 export default async function SpeciesPage({ params, searchParams }: Props) {

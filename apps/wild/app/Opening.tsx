@@ -22,6 +22,7 @@ export function Opening({ enter, inviter }: { enter: () => void; inviter?: strin
         <p className="opening-subtitle">Dive into alien waters and collect the creatures you find.</p>
         {inviter && <Link className="companion" href={`/explorers/${inviter}`}>Following @{inviter}’s spore</Link>}
         <button className="primary opening-enter" onClick={enter}>Enter the Wilds <Icon name="right" size={21} /></button>
+        <p className="opening-terms">By entering, you agree to the <Link href="/policies">player terms</Link>.</p>
       </div>
       <p className="opening-caption"><span /> Lanternveil <small>Menagerie specimen</small></p>
     </div>

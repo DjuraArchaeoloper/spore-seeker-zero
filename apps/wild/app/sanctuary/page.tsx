@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { EXPLORER_COOKIE, getStore } from "../../lib/server/store";
+import { getStore } from "../../lib/server/store";
+import { sessionCookie } from "../../lib/server/security";
 import { Icon } from "../Icons";
 import { SanctuaryEditor } from "./Editor";
 
@@ -9,7 +10,7 @@ export const metadata = { title: "My Sanctuary" };
 
 export default async function SanctuaryPage() {
   const store = getStore();
-  const player = store.actor((await cookies()).get(EXPLORER_COOKIE)?.value, Date.now());
+  const player = store.actor(sessionCookie(await cookies()), Date.now());
   const options = player ? store.collection(player.id, 19) : [];
   return <main className="wrap registry sanctuary">
     <Link className="quiet-link back-link" href="/collection"><Icon name="left" size={16} /> My Journal</Link>

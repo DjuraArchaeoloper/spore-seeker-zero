@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { EXPLORER_COOKIE, getStore } from "../../lib/server/store";
+import { getStore } from "../../lib/server/store";
+import { sessionCookie } from "../../lib/server/security";
 import { Pagination } from "../Shell";
 import { Guide } from "./Guide";
 import { Icon } from "../Icons";
@@ -14,7 +15,7 @@ export default async function Catalogue({ searchParams }: { searchParams: Promis
   const page = /^\d{1,5}$/.test(raw) ? Math.max(1, Number(raw)) : 1;
   const search = typeof q === "string" ? q.trim().slice(0, 80) : "";
   const store = getStore();
-  const token = (await cookies()).get(EXPLORER_COOKIE)?.value;
+  const token = sessionCookie(await cookies());
   const explorer = store.actor(token, Date.now());
   const missing = filter === "missing";
   const items = store.browse(LIMIT + 1, (page - 1) * LIMIT, search, missing ? explorer?.id : undefined);

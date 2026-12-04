@@ -5,8 +5,8 @@ import type { Habitat, Historical, Reading, Signal } from "./ecosystem.ts";
 
 const DAY = 86_400_000;
 const HOUR = 3600_000;
-const text = (value: unknown, length: number) => typeof value === "string"
-  ? value.replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, length) : "";
+export const providerText = (value: unknown, length: number) => typeof value === "string"
+  ? value.normalize("NFC").replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, length) : "";
 
 export function metric(value: unknown, signed = false) {
   const number = typeof value === "string" && value.length <= 80 && /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value)
@@ -61,8 +61,8 @@ export function parseHabitat(payload: unknown, habitat: Habitat, observedAt: str
     const attributes = asRecord(token?.attributes);
     const mint = attributes?.address;
     if (!isCanonicalSolanaAddress(mint) || token?.type !== "token" || token.id !== `solana_${mint}`) continue;
-    const name = text(attributes?.name, 100);
-    const symbol = text(attributes?.symbol, 24);
+    const name = providerText(attributes?.name, 100);
+    const symbol = providerText(attributes?.symbol, 24);
     if (name && symbol) tokens.set(mint, { name, symbol });
   }
 

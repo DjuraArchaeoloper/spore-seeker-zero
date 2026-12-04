@@ -346,3 +346,13 @@ h1 em, h2 em { color: var(--place-accent); font-weight: inherit; }
   .game-nav a { flex-direction: row; gap: 4px; min-height: 34px; padding-inline: 9px; }
   .footer { margin-bottom: 0; }
 }
+
+.footer > div { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px 18px; }
+.account-form .account-terms { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-height: 38px; }
+.account-form .account-terms input { appearance: auto; width: 17px; min-height: 17px; flex: 0 0 17px; accent-color: var(--chlorophyll); }
+.account-form .account-terms a, .policies a:not(.secondary) { color: var(--chlorophyll); }
+.policies { max-width: 850px; }
+.policies h1 { margin: 7px 0 23px; font-size: clamp(46px, 7.5vw, 90px); }
+.policies h2 { margin-top: 21px; font-size: clamp(32px, 4vw, 48px); }
+.policies p:not(.overline) { line-height: 1.55; margin: 9px 0; color: var(--muted); }
+.policies > .secondary { margin-top: 15px; }

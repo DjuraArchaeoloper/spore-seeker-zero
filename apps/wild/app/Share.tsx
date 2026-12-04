@@ -12,6 +12,11 @@ export function Share({ path, label }: { path: string; label: string }) {
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
+      if ((navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl !== true && navigator.doNotTrack !== "1") {
+        const kind = path.endsWith("/sanctuary") ? "sanctuary" : path.startsWith("/species/") ? "species" : "spore";
+        void fetch("/api/explorer", { method: "POST", headers: { "content-type": "application/json" },
+          keepalive: true, body: JSON.stringify({ action: "shared", kind }) }).catch(() => {});
+      }
     } catch {
       setManual(url);
     }

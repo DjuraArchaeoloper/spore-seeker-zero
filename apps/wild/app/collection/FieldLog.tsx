@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CollectionItem, Explorer } from "../../lib/ecosystem";
+import { POLICY_VERSION } from "../../lib/policy";
 import { COLLECTION_KEY, readCollection, type Collected } from "../../lib/species";
 import { expedition, invitationFromLocation } from "../client";
 import { Icon } from "../Icons";
@@ -15,7 +16,7 @@ import type { Progress } from "../../lib/play";
 import { ExpeditionProgress, RankStrip } from "./Progress";
 import { Watch } from "./Watch";
 
-type FieldLogData = { progress: Progress; explorer: Explorer | null; collection: CollectionItem[]; more: boolean };
+type FieldLogData = { progress: Progress; explorer: Explorer | null; collection: CollectionItem[]; more: boolean; firstCatchRequired: boolean };
 
 export function FieldLog() {
   const [data, setData] = useState<FieldLogData | null>(null);
@@ -68,7 +69,7 @@ export function FieldLog() {
     setWorking(true);
     setError("");
     try {
-      await expedition({ action: mode, handle: form.get("handle"), password: form.get("password"), invite: invitationFromLocation() });
+      await expedition({ action: mode, handle: form.get("handle"), password: form.get("password"), policy: form.has("terms") ? POLICY_VERSION : undefined, invite: invitationFromLocation() });
       setData(null);
       setPage(1);
       setAttempt((value) => value + 1);
@@ -92,6 +93,7 @@ export function FieldLog() {
   }
 
   const explorer = data?.explorer;
+  const needsFirstCatch = Boolean(data?.firstCatchRequired && !data.progress.total && mode === "register");
   const latest = data?.collection[0];
   const featured = page === 1 && latest ? latest : null;
   const featuredForm = featured ? describe(featured.detail.species.mint) : null;
@@ -157,17 +159,22 @@ export function FieldLog() {
         <summary><Icon name="brand" size={20} /> Make this expedition yours <span>Keep your guest finds and invite friends</span></summary>
         <div className="account-panel">
           <div><h2>{mode === "register" ? "Name your expedition" : "Return to an expedition"}</h2>
-            <p>{mode === "register" ? "Keep this guest journal across devices and share it under your public handle." : "Sign in to open your existing account. To keep this guest journal, create an account for it."}</p>
+            <p>{mode === "register" ? "Capture your first specimen to name your expedition. Your handle, discoveries, collection, and standings are public once named." : "Sign in to open your existing account. To keep this guest journal, create an account for it."}</p>
           </div>
-          <form onSubmit={account} className="account-form">
+          {needsFirstCatch ? <div className="actions">
+            <Link className="primary" href="/">Find a creature</Link>
+            <button className="text-button" onClick={() => setMode("login")}>Sign in instead</button>
+          </div> : <form onSubmit={account} className="account-form">
             <label>Explorer handle<input name="handle" autoComplete="username" required minLength={3} maxLength={24} autoCapitalize="none" /></label>
             <label>Passphrase<input name="password" type="password" autoComplete={mode === "register" ? "new-password" : "current-password"} required minLength={12} maxLength={128} /></label>
+            {mode === "register" && <label className="account-terms"><input type="checkbox" name="terms" required />
+              <span>I accept the <Link target="_blank" href="/policies">player terms and privacy notice</Link>.</span></label>}
             <div className="actions"><button className="primary" disabled={working}>{working ? "Opening…" : mode === "register" ? "Create explorer account" : "Sign in"}</button>
               <button type="button" className="text-button" disabled={working} onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); }}>
                 {mode === "register" ? "Sign in instead" : "Create an account instead"}
               </button>
             </div>
-          </form>
+          </form>}
         </div>
       </details>
     ))}

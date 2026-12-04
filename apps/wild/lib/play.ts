@@ -12,7 +12,7 @@ export type Progress = {
   daily: { day: string; habitat: Habitat; goal: number; seen: string[] };
 };
 
-export type DiveSurvey = Survey & { collected: string[]; expedition: DailyExpedition | null; weeklyTarget: Signal | null; progress: Progress };
+export type DiveSurvey = Survey & { collected: string[]; sightings: Record<string, string>; expedition: DailyExpedition | null; weeklyTarget: Signal | null; progress: Progress };
 export type Catch = Finding & { newCollection: boolean; progress: Progress };
 
 export const UTC_DAY = 86_400_000;

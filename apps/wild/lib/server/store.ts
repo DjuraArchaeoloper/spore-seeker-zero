@@ -10,12 +10,11 @@ import { HABITAT_IDS } from "../ecosystem.ts";
 import { DAY, FRESH_FOR, POINTS, SANCTUARY_LIMIT, WEEK, readingStatus, significantChange, weekKey, weekStart,
   type BoardEntry, type CollectionWatch, type Sanctuary, type WeeklyRoute, type WeeklyTarget } from "../living.ts";
 import { expeditionDay, expeditionHabitat, type Catch, type DailyExpedition, type Progress } from "../play.ts";
-import { surveySignal } from "../field.ts";
+import { providerText, surveySignal } from "../field.ts";
 import type { Species } from "../species.ts";
 
 export const SURVEY_TTL = FRESH_FOR;
 export const SURVEY_MAX_AGE = DAY;
-export const EXPLORER_COOKIE = "spor_wild_session";
 export const SESSION_SECONDS = 30 * 24 * 3600;
 
 type Actor = { id: string; handle: string | null; invite: string };
@@ -26,6 +25,13 @@ type CollectionRow = RegistryRow & { collected_at: number; first: number };
 type TrailRow = DiscoveryRow & { name: string };
 type SurveyRow = { observed_at: number; signals: string };
 type DailyRow = { day: string; habitat: Habitat; surveyed_at: string; signals: string };
+export const SCHEMA_VERSION = 1;
+export const DATABASE_APPLICATION_ID = 0x53505744;
+type Metric = "first_captures" | "returning_explorers" | "species_shares" | "sanctuary_shares" | "spore_shares";
+function configuredLimit(value: string | undefined, max: number) {
+  return /^\d+$/.test(value ?? "") ? Math.min(max, Math.max(1, Number(value))) : max;
+}
+
 const iso = (date: number) => new Date(date).toISOString();
 const random = () => randomBytes(24).toString("base64url");
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -45,7 +51,9 @@ function discovery(row: DiscoveryRow): Discovery {
 
 function specimen(row: RegistryRow): CatalogueSpecies {
   const observation = row.observation ? JSON.parse(row.observation) as HabitatObservation : null;
-  const base = JSON.parse(row.data) as Species;
+  const source = JSON.parse(row.data) as Species;
+  const base = { ...source, name: providerText(source.name, 100) || source.mint,
+    symbol: providerText(source.symbol, 24) || "—" };
   return {
     species: observation ? {
       ...base, observedAt: observation.observedAt, swaps24h: observation.transactions24h,
@@ -62,10 +70,21 @@ export function openStore(path: string) {
     closeSync(openSync(path, "a", 0o600));
   }
   const db = new DatabaseSync(path);
-  db.exec(`
-    PRAGMA busy_timeout = 5000;
-    PRAGMA journal_mode = WAL;
-    PRAGMA foreign_keys = ON;
+  const dailyLimit = configuredLimit(process.env.WILD_PROVIDER_DAILY_LIMIT, 320);
+  const minuteLimit = configuredLimit(process.env.WILD_PROVIDER_MINUTE_LIMIT, 12);
+  try {
+    db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
+    const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
+    const application = Number(db.prepare("PRAGMA application_id").get()?.application_id);
+    if (version > SCHEMA_VERSION || (application && application !== DATABASE_APPLICATION_ID)) {
+      throw new Error("This SQLite database is not compatible with this release of WILD.");
+    }
+    if (application === 0 && db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").get() &&
+        !db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'explorers'").get()) {
+      throw new Error("WILD will not initialize an unrelated database.");
+    }
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
+    if (version < SCHEMA_VERSION) transaction(() => db.exec(`
     CREATE TABLE IF NOT EXISTS explorers (
       id TEXT PRIMARY KEY, handle TEXT UNIQUE, password TEXT,
       invite TEXT NOT NULL UNIQUE, invited_by TEXT REFERENCES explorers(id)
@@ -143,8 +162,26 @@ export function openStore(path: string) {
       job TEXT PRIMARY KEY, available_at INTEGER NOT NULL
     ) STRICT;
     CREATE INDEX IF NOT EXISTS provider_expiry ON provider_jobs(available_at);
-  `);
+    CREATE TABLE IF NOT EXISTS policy_acceptance (
+      explorer_id TEXT PRIMARY KEY REFERENCES explorers(id), version TEXT NOT NULL, accepted_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS daily_metrics (
+      day TEXT NOT NULL, event TEXT NOT NULL, count INTEGER NOT NULL,
+      PRIMARY KEY (day, event)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS daily_metric_events (
+      day TEXT NOT NULL, event TEXT NOT NULL, explorer_id TEXT NOT NULL REFERENCES explorers(id),
+      PRIMARY KEY (day, event, explorer_id)
+    ) STRICT;
+    PRAGMA application_id = ${DATABASE_APPLICATION_ID};
+    PRAGMA user_version = ${SCHEMA_VERSION};
+    `));
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 
+  let lastAllowanceCleanup = -Infinity;
   function transaction<T>(run: () => T): T {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -166,6 +203,23 @@ export function openStore(path: string) {
       WHERE expires_at <= ? OR count < ?
     `).run(bucket, now + window, now, now, now, limit);
     return result.changes === 1;
+  }
+
+  function aggregate(event: Metric, now: number) {
+    const day = expeditionDay(now);
+    db.prepare("DELETE FROM daily_metrics WHERE day < ?").run(expeditionDay(now - 90 * DAY));
+    db.prepare(`INSERT INTO daily_metrics VALUES (?, ?, 1)
+      ON CONFLICT(day, event) DO UPDATE SET count = count + 1`).run(day, event);
+  }
+
+  function recordMetric(id: string, event: Exclude<Metric, "first_captures">, now: number) {
+    return transaction(() => {
+      const day = expeditionDay(now);
+      db.prepare("DELETE FROM daily_metric_events WHERE day < ?").run(expeditionDay(now - DAY));
+      if (event === "returning_explorers" && !db.prepare("SELECT 1 FROM collections WHERE explorer_id = ? AND collected_at < ? LIMIT 1")
+        .get(id, Date.parse(day))) return;
+      if (db.prepare("INSERT OR IGNORE INTO daily_metric_events VALUES (?, ?, ?)").run(day, event, id).changes) aggregate(event, now);
+    });
   }
 
   function updateObservation(mint: string, observation: HabitatObservation, now: number) {
@@ -353,7 +407,7 @@ export function openStore(path: string) {
       const earlier = JSON.parse(entry.earlier) as HabitatObservation;
       const change = significantChange(current, earlier);
       const status = readingStatus(current.observedAt, now);
-      if (change && status !== "unavailable") changes.push({ mint: entry.mint, name: entry.name, ...change,
+      if (change && status !== "unavailable") changes.push({ mint: entry.mint, name: providerText(entry.name, 100) || entry.mint, ...change,
         observedAt: current.observedAt, comparedAt: earlier.observedAt, status });
       if (changes.length === 6) break;
     }
@@ -428,6 +482,22 @@ export function openStore(path: string) {
 
   return {
     close: () => db.close(),
+    ready() {
+      const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
+      if (version !== SCHEMA_VERSION || !db.prepare("SELECT EXISTS (SELECT 1 FROM registry)").get()) throw new Error("WILD storage is unavailable.");
+      return version;
+    },
+    recordMetric,
+    metrics(now: number) {
+      const budget = db.prepare("SELECT bucket, count, expires_at AS resetsAt FROM allowances WHERE bucket IN ('provider:minute', 'provider:day') AND expires_at > ?").all(now);
+      const cooldown = db.prepare("SELECT available_at AS until FROM provider_jobs WHERE job = 'cooldown' AND available_at > ?").get(now);
+      return { budget, limits: { minute: minuteLimit, day: dailyLimit }, cooldown: cooldown?.until ?? null,
+        surveys: HABITAT_IDS.map((id) => { const { status, observedAt } = survey(id, now); return { habitat: id, status, observedAt }; }),
+        events: db.prepare("SELECT day, event, count FROM daily_metrics WHERE day >= ? ORDER BY day DESC, event").all(expeditionDay(now - 30 * DAY)) };
+    },
+    hasCollection(id: string) {
+      return Boolean(db.prepare("SELECT 1 FROM collections WHERE explorer_id = ? LIMIT 1").get(id));
+    },
     survey,
     daily,
     weekly,
@@ -487,7 +557,10 @@ export function openStore(path: string) {
     first,
     collection,
     allow(bucket: string, limit: number, window: number, now: number) {
-      db.prepare("DELETE FROM allowances WHERE expires_at <= ?").run(now);
+      if (now - lastAllowanceCleanup >= 60_000) {
+        db.prepare("DELETE FROM allowances WHERE expires_at <= ?").run(now);
+        lastAllowanceCleanup = now;
+      }
       return takeBucket(bucket, limit, window, now);
     },
     saveSurvey(habitat: Habitat, readings: Reading[], now: number) {
@@ -540,7 +613,7 @@ export function openStore(path: string) {
       `).all(explorer.id) as TrailRow[];
       return { handle, invite: explorer.invite, progress: progress(explorer.id, Date.now()),
         hasSanctuary: Boolean(db.prepare("SELECT 1 FROM sanctuaries WHERE explorer_id = ? AND published = 1").get(explorer.id)), collection: collection(explorer.id, limit, offset),
-        trail: trail.map((row) => ({ ...discovery(row), name: row.name })) };
+        trail: trail.map((row) => ({ ...discovery(row), name: providerText(row.name, 100) || row.mint })) };
     },
     discover(token: string | undefined, habitat: Habitat, mint: string, invite: string | undefined, now: number) {
       return transaction(() => {
@@ -548,10 +621,11 @@ export function openStore(path: string) {
         return { finding: result.finding, token: result.token };
       });
     },
-    capture(token: string | undefined, habitat: Habitat, mint: string, invite: string | undefined, now: number) {
+    capture(token: string | undefined, habitat: Habitat, mint: string, invite: string | undefined, now: number, measure = false) {
       return transaction(() => {
         const result = recordDiscovery(token, habitat, mint, invite, now, true);
         const caught: Catch = { ...result.finding, newCollection: result.newCollection, progress: progress(result.id, now) };
+        if (measure && caught.newCollection && caught.progress.total === 1) aggregate("first_captures", now);
         return { finding: caught, token: result.token };
       });
     },
@@ -564,7 +638,7 @@ export function openStore(path: string) {
         return finding(explorer.id, mint);
       });
     },
-    register(token: string | undefined, handle: string, password: string, from: string | undefined, now: number) {
+    register(token: string | undefined, handle: string, password: string, from: string | undefined, now: number, policy?: string) {
       return transaction(() => {
         if (db.prepare("SELECT 1 FROM explorers WHERE handle = ?").get(handle)) throw new StoreError("handle");
         const existing = actor(token, now);
@@ -572,6 +646,7 @@ export function openStore(path: string) {
         const explorer = existing ?? guest(from);
         db.prepare("UPDATE explorers SET handle = ?, password = ? WHERE id = ?").run(handle, password, explorer.id);
         db.prepare("DELETE FROM sessions WHERE explorer_id = ?").run(explorer.id);
+        if (policy) db.prepare("INSERT INTO policy_acceptance VALUES (?, ?, ?)").run(explorer.id, policy, now);
         return session(explorer.id, now);
       });
     },
@@ -615,11 +690,11 @@ export function openStore(path: string) {
         if (db.prepare("SELECT 1 FROM provider_jobs WHERE job IN (?, 'cooldown')").get(job)) return false;
         const exhausted = db.prepare(`
           SELECT 1 FROM allowances WHERE expires_at > ? AND
-          ((bucket = 'provider:day' AND count >= 320) OR (bucket = 'provider:minute' AND count >= 12))
-        `).get(now);
+          ((bucket = 'provider:day' AND count >= ?) OR (bucket = 'provider:minute' AND count >= ?))
+        `).get(now, dailyLimit, minuteLimit);
         if (exhausted) return false;
-        takeBucket("provider:day", 320, 86_400_000, now);
-        takeBucket("provider:minute", 12, 60_000, now);
+        takeBucket("provider:day", dailyLimit, DAY, now);
+        takeBucket("provider:minute", minuteLimit, 60_000, now);
         db.prepare("INSERT INTO provider_jobs VALUES (?, ?)").run(job, now + 30_000);
         return true;
       });

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { COINGECKO_ATTRIBUTION_URL } from "@spore/shared/habitat";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { HABITATS, HABITAT_IDS, isHabitat, rarity, type Habitat } from "../lib/ecosystem";
+import { POLICY_VERSION } from "../lib/policy";
 import { explorerRank, readingLabel, readingStatus } from "../lib/living";
 import { achievements, nextMilestone, observationNote, type Catch, type DiveSurvey, type Progress } from "../lib/play";
 import { expedition, invitationFromLocation } from "./client";
@@ -27,7 +28,8 @@ function CatchPlate({ caught, close, awards }: { caught: Catch; close: () => voi
   const form = useMemo(() => describe(species.mint), [species.mint]);
   const first = caught.discovery.first && caught.newDiscovery;
   const elusive = rarity(observation?.transactions24h ?? null) === "Elusive";
-  const fact = observationNote(caught.discovery.habitat, observation);
+  const freshness = readingStatus(observation?.observedAt, Date.now());
+  const fact = freshness === "unavailable" ? null : observationNote(caught.discovery.habitat, observation);
   return <GameDialog title="caught-name" variant="discovery" dismiss={close}>
     <section className="catch-plate" data-celebration={first ? "first" : elusive ? "elusive" : "capture"}>
       <div className="catch-art">
@@ -41,7 +43,7 @@ function CatchPlate({ caught, close, awards }: { caught: Catch; close: () => voi
         <p className="catch-taxonomy"><span dir="auto">{species.symbol}</span> <span>·</span> {form.shape}{form.iridescent ? " · Iridescent morph" : ""}</p>
         <div className="catch-observation">
           <p>{fact ?? form.note}</p>
-          {fact && observation && <small>CoinGecko · {readingLabel[readingStatus(observation.observedAt, Date.now())]} · {date.format(new Date(observation.observedAt))} UTC</small>}
+          {fact && observation && <small>CoinGecko · {readingLabel[freshness]} · {date.format(new Date(observation.observedAt))} UTC</small>}
         </div>
         {first && <p className="catch-earned"><Icon name="brand" size={15} /> Your first finder mark is on this species.</p>}
         {!first && elusive && caught.newCollection && <p className="catch-earned"><Icon name="check" size={15} /> Added to your journal</p>}
@@ -55,9 +57,10 @@ function CatchPlate({ caught, close, awards }: { caught: Catch; close: () => voi
   </GameDialog>;
 }
 
-export function Wild({ initialHabitat, inviter, direct }: { initialHabitat: Habitat; inviter?: string; direct: boolean }) {
+export function Wild({ initialHabitat, inviter, direct, requireEntry }: { initialHabitat: Habitat; inviter?: string; direct: boolean; requireEntry: boolean }) {
   const [habitat, setHabitat] = useState(initialHabitat);
-  const [arrived, setArrived] = useState<boolean | null>(direct ? true : null);
+  const arrivalValue = requireEntry ? POLICY_VERSION : "yes";
+  const [arrived, setArrived] = useState<boolean | null>(direct && !requireEntry ? true : null);
   const [map, setMap] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [survey, setSurvey] = useState<DiveSurvey | null>(null);
@@ -99,19 +102,18 @@ export function Wild({ initialHabitat, inviter, direct }: { initialHabitat: Habi
 
   useEffect(() => {
     invite.current = invitationFromLocation();
-    let returning = direct;
+    let returning = direct && !requireEntry;
     try {
-      returning ||= localStorage.getItem(ARRIVAL_KEY) === "yes";
+      returning ||= localStorage.getItem(ARRIVAL_KEY) === arrivalValue;
       setAudible(localStorage.getItem(SOUND_KEY) === "on");
       const lastHabitat = localStorage.getItem(HABITAT_KEY);
       if (direct) {
-        localStorage.setItem(ARRIVAL_KEY, "yes");
+        if (returning) localStorage.setItem(ARRIVAL_KEY, arrivalValue);
         localStorage.setItem(HABITAT_KEY, initialHabitat);
-      }
-      else if (returning && isHabitat(lastHabitat)) setHabitat(lastHabitat);
+      } else if (returning && isHabitat(lastHabitat)) setHabitat(lastHabitat);
     } catch { /* optional preferences */ }
     setArrived(returning);
-  }, [direct, initialHabitat]);
+  }, [direct, initialHabitat, requireEntry, arrivalValue]);
 
   useEffect(() => {
     if (!readyToSurvey) return;
@@ -134,7 +136,7 @@ export function Wild({ initialHabitat, inviter, direct }: { initialHabitat: Habi
 
   function enter() {
     setArrived(true);
-    try { localStorage.setItem(ARRIVAL_KEY, "yes"); } catch { /* optional preference */ }
+    try { localStorage.setItem(ARRIVAL_KEY, arrivalValue); } catch { /* optional preference */ }
     if (audible) sound("approach");
     focusWater();
   }
@@ -193,7 +195,7 @@ export function Wild({ initialHabitat, inviter, direct }: { initialHabitat: Habi
     setCaught(null);
     setAwards([]);
     try {
-      const result = await expedition<Catch>({ action: "capture", habitat, mint, invite: invite.current });
+      const result = await expedition<Catch>({ action: "capture", habitat, mint, sighting: survey?.sightings?.[mint], invite: invite.current });
       const amount = result.progress.habitats[habitat];
       const earned = new Set(progress ? achievements(progress) : []);
       const unlocked = achievements(result.progress).filter((item) => !earned.has(item));
@@ -262,6 +264,7 @@ export function Wild({ initialHabitat, inviter, direct }: { initialHabitat: Habi
           {survey?.status === "cached" && <span>Last known sightings</span>}
           {survey?.status === "live" && <span className="fresh-sightings">Fresh sightings</span>}
           {offline && <span>Survey unavailable</span>}
+          <a className="dive-provider" href={COINGECKO_ATTRIBUTION_URL} target="_blank" rel="noreferrer">Data provided by CoinGecko</a>
         </div>
         <button className="dive-sound icon-button" aria-label="Sound" title="Sound" aria-pressed={audible} onClick={() => {
           const nextSound = !audible;
@@ -291,7 +294,7 @@ export function Wild({ initialHabitat, inviter, direct }: { initialHabitat: Habi
         <details className="survey-details"><summary>How habitats are surveyed</summary>
           <p>{theme.criteria} The daily expedition refreshes at midnight UTC.</p>
         </details>
-        <a href={COINGECKO_ATTRIBUTION_URL} target="_blank" rel="noreferrer">Data by CoinGecko <Icon name="external" size={13} /></a>
+        <a href={COINGECKO_ATTRIBUTION_URL} target="_blank" rel="noreferrer">Data provided by CoinGecko <Icon name="external" size={13} /></a>
       </div>
     </GameDialog>}
   </main>;

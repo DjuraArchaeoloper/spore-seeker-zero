@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { explorerRank } from "../../../lib/living";
 import { notFound } from "next/navigation";
+import { sharingMetadata } from "../../../lib/server/metadata";
 import { getStore } from "../../../lib/server/store";
 import { handleOf } from "../../../lib/server/auth";
 import { DiscoveryRow, Pagination, SpeciesTile } from "../../Shell";
@@ -13,7 +14,8 @@ const LIMIT = 24;
 
 export async function generateMetadata({ params }: Props) {
   const { handle } = await params;
-  return { title: handleOf(handle) ? `@${handle}’s Expedition` : "Expedition" };
+  if (!handleOf(handle) || !getStore().profile(handle, 1, 0)) return { title: "Expedition", robots: { index: false } };
+  return sharingMetadata(`/explorers/${handle}`, `@${handle}’s Expedition`, "Follow this explorer’s discoveries and shared spore trail in SPØR WILD.", true);
 }
 
 export default async function ExplorerPage({ params, searchParams }: Props) {

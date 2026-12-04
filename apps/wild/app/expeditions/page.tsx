@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { POINTS, WEEK, weekStart } from "../../lib/living";
-import { EXPLORER_COOKIE, getStore } from "../../lib/server/store";
+import { getStore } from "../../lib/server/store";
+import { sessionCookie } from "../../lib/server/security";
 import { Icon } from "../Icons";
 import { Weekly } from "./Weekly";
 
@@ -13,7 +14,7 @@ export default async function Expeditions({ searchParams }: { searchParams: Prom
   const period = query.board === "global" ? "global" : "weekly";
   const now = Date.now();
   const store = getStore();
-  const player = store.actor(cookie.get(EXPLORER_COOKIE)?.value, now);
+  const player = store.actor(sessionCookie(cookie), now);
   const rows = store.leaders(now, period);
   const current = store.weekly(now);
   const progress = store.progress(player?.id, now).weekly;

@@ -1,0 +1,9 @@
+[Unit]
+Description=Online SQLite snapshot for SPØR WILD
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/wild
+ExecStart=/usr/bin/docker compose --env-file wild.env -f compose.yml exec -T wild node /app/ops/backup.mjs rotate /backups
+TimeoutStartSec=5min
