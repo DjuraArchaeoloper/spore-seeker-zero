@@ -42,6 +42,7 @@ function CatchPlate({ caught, close, awards }: { caught: Catch; close: () => voi
             <img className="sleeve-scene" src={habitatArt(habitat)} alt="" />
           </picture>
           <Portrait encounter={form} label={species.name + " organism"} observation={observation} />
+          <span className="sleeve-loading" aria-hidden="true">Preparing specimen…</span>
           <span className="sleeve-place">{HABITATS[habitat].name}</span>
         </div>
       </div>

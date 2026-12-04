@@ -90,6 +90,7 @@ export function Dive({ habitat, signals, captured = empty, daily = empty, weekly
     let pending = false;
     let frameAvailable = true;
     let gesture: Gesture | undefined;
+    let portrait: { diver: Diver; lease: ReturnType<typeof acquireCreature> } | undefined;
     let pointer: { x: number; y: number } | undefined;
 
     let lastReadiness = "";
@@ -151,14 +152,33 @@ export function Dive({ habitat, signals, captured = empty, daily = empty, weekly
       progressRing!.style.setProperty("--bond", `${(gesture?.progress ?? 0) * 360}deg`);
     }
 
+    function releasePortrait() {
+      portrait?.lease.release();
+      portrait = undefined;
+    }
+
+    function preparePortrait(target: Diver) {
+      if (portrait?.diver === target) return;
+      releasePortrait();
+      const lease = acquireCreature(target.model, "portrait");
+      portrait = { diver: target, lease };
+      void lease.ready.catch(() => {
+        if (portrait?.lease === lease) releasePortrait();
+      });
+    }
+
     function capture(target: Diver) {
       const record = current.current.onCapture;
       if (!record || pending || current.current.captured.has(target.signal.mint)) return;
       pending = true;
+      preparePortrait(target);
       gesture = undefined;
       const { x, y } = position(target);
       if (!reduce.matches) sparks.push({ x, y, time, hue: target.signal.swaps !== null && target.signal.swaps < 100 ? 266 : target.model.hue, radius: target.radius });
-      void record(target.signal.mint).finally(() => { pending = false; });
+      void record(target.signal.mint).finally(() => {
+        pending = false;
+        releasePortrait();
+      });
     }
 
     function onPointer(event: PointerEvent<HTMLDivElement>, phase: "start" | "move" | "end" | "leave") {
@@ -167,7 +187,10 @@ export function Dive({ habitat, signals, captured = empty, daily = empty, weekly
         return;
       }
       if (phase === "end") {
-        if (gesture?.id === event.pointerId) gesture = undefined;
+        if (gesture?.id === event.pointerId) {
+          gesture = undefined;
+          if (!pending) releasePortrait();
+        }
         if (event.pointerType !== "mouse") pointer = undefined;
         return;
       }
@@ -177,6 +200,7 @@ export function Dive({ habitat, signals, captured = empty, daily = empty, weekly
       if (phase === "start" && event.button === 0) {
         const diver = watching ? undefined : nearest(pointer.x, pointer.y, true);
         gesture = { id: event.pointerId, diver, lastX: pointer.x, progress: 0 };
+        if (diver && !pending) preparePortrait(diver);
         event.currentTarget.setPointerCapture(event.pointerId);
         current.current.onRoam?.();
       } else if (gesture && gesture.id === event.pointerId && !gesture.diver) {
@@ -375,6 +399,7 @@ export function Dive({ habitat, signals, captured = empty, daily = empty, weekly
     animation = window.requestAnimationFrame(frame);
     return () => {
       disposed = true;
+      releasePortrait();
       for (const creature of creatures) creature.release?.();
       observer.disconnect();
       intersection.disconnect();
