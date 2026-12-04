@@ -280,8 +280,8 @@ export function Dive({ habitat, signals, captured = empty, daily = empty, weekly
         gesture.progress = trackCapture(gesture.progress, Math.hypot(point.x - pointer.x, point.y - pointer.y), reach, dt);
         if (gesture.progress === 1) capture(followed);
       }
-      const aim = followed ?? (!watching && pointer ? nearest(pointer.x, pointer.y, true)
-        : beginnerMode.current ? nearest(width * .55, height * .51, false) : undefined);
+      const guided = beginnerMode.current && !pointer && !followed ? nearest(width * .55, height * .51, false) : undefined;
+      const aim = followed ?? (!watching && pointer ? nearest(pointer.x, pointer.y, true) : undefined);
       drawReticle(aim);
       if (context) {
         context.clearRect(0, 0, width, height);
@@ -342,6 +342,16 @@ export function Dive({ habitat, signals, captured = empty, daily = empty, weekly
               context.stroke();
             }
           }
+        }
+        if (guided?.art && !pending) {
+          const point = position(guided);
+          context.save();
+          context.strokeStyle = "#ffe6b2";
+          context.lineWidth = 3;
+          context.beginPath();
+          context.arc(point.x, point.y, Math.max(44, guided.radius * .86), 0, Math.PI * 2);
+          context.stroke();
+          context.restore();
         }
         const readiness = drawn + "/" + nearby;
         if (lastReadiness !== readiness) {
@@ -425,7 +435,7 @@ export function Dive({ habitat, signals, captured = empty, daily = empty, weekly
       onPointerLeave={(event) => pointerEvent.current?.(event, "leave")}>
       <canvas ref={canvas} aria-hidden="true" data-renderer={AUTHORED_VERSION} />
       {foreground}
-      <div ref={marker} className="dive-reticle" data-guided={beginner} aria-hidden="true" hidden><div ref={meter} /><i /></div>
+      <div ref={marker} className="dive-reticle" aria-hidden="true" hidden><div ref={meter} /><i /></div>
     </div>} /></div>
     <div className="dive-controls">
       <p id="swim-controls">
