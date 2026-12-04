@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { CollectionItem, Explorer } from "../../lib/ecosystem";
+import { rarity, type CollectionItem, type Explorer } from "../../lib/ecosystem";
 import { POLICY_VERSION } from "../../lib/policy";
 import { COLLECTION_KEY, readCollection, type Collected } from "../../lib/species";
 import { expedition, invitationFromLocation } from "../client";
@@ -15,6 +15,7 @@ import { describe } from "../dive/anatomy";
 import type { Progress } from "../../lib/play";
 import { ExpeditionProgress, RankStrip } from "./Progress";
 import { Watch } from "./Watch";
+import { habitatArt } from "../world";
 
 type FieldLogData = { progress: Progress; explorer: Explorer | null; collection: CollectionItem[]; more: boolean; firstCatchRequired: boolean };
 
@@ -98,11 +99,12 @@ export function FieldLog() {
   const featured = page === 1 && latest ? latest : null;
   const featuredForm = featured ? describe(featured.detail.species.mint) : null;
   const newReading = featured?.detail.observation && Date.parse(featured.detail.observation.observedAt) > Date.parse(featured.collectedAt);
+  const featuredEdition = featured?.first ? "first" : rarity(featured?.detail.observation?.transactions24h ?? null) === "Elusive" ? "elusive" : "standard";
   const specimens = data?.collection.slice(featured ? 1 : 0) ?? [];
   return <main className="wrap registry journal">
     <div className="page-head journal-heading">
-      <div><p className="overline"><Icon name="collection" size={15} /> {explorer?.handle ? `@${explorer.handle}’s expedition` : "Personal collection"}</p>
-        <h1>My <em>Journal</em></h1>
+      <div><h1>My Journal</h1>
+        {data && <p>{data.progress.total} species collected{explorer?.handle && ` · @${explorer.handle}`}</p>}
       </div>
       <div className="actions"><Link href="/sanctuary" className="secondary"><Icon name="leaf" size={18} /> My Sanctuary</Link>
         <Link href="/" className="primary"><Icon name="compass" size={18} /> Return to the Wilds</Link></div>
@@ -110,21 +112,21 @@ export function FieldLog() {
     {error && <div className="journal-error" role="alert"><span>{error}</span>
       {!data && <button className="secondary" onClick={() => { setError(""); setAttempt((value) => value + 1); }}>Try again</button>}
     </div>}
-    {data && <><RankStrip record={data.progress} /><nav className="journal-index" aria-label="Journal sections">
+    {data && <nav className="journal-index" aria-label="Journal sections">
       <a href="#specimens">Specimens</a><a href="#milestones">Milestones</a>
       {data.progress.total > 0 && <a href="#changes">Living record</a>}
       <Link href="/species?filter=missing">Find missing species <Icon name="right" size={15} /></Link>
-    </nav></>}
+    </nav>}
     <section id="specimens" className="collection-section journal-collection" aria-labelledby="verified-finds">
-      <div className="section-line"><h2 id="verified-finds">Your specimens</h2>
-        {data && <p aria-live="polite">{data.progress.total} species recorded</p>}
-      </div>
-      {featured && featuredForm && <article className="journal-feature" data-family={featuredForm.family} data-first={featured.first}>
+      <h2 className="sr-only" id="verified-finds">Your specimens</h2>
+      <div className="specimen-drawer" data-featured={Boolean(featured && featuredForm)}>
+      {featured && featuredForm && <article className="journal-feature" data-family={featuredForm.family} data-first={featured.first} data-edition={featuredEdition}>
         <div className="journal-feature-art">
+          <img className="sleeve-scene" src={habitatArt("deep", "chart")} alt="" />
           <Portrait encounter={featuredForm} label={featured.detail.species.name + " organism"} observation={featured.detail.observation} />
         </div>
         <div className="journal-feature-copy">
-          <p className="overline"><Icon name={featured.first ? "brand" : "check"} size={16} /> {featured.first ? "First finder · Latest addition" : "Latest addition"}</p>
+          <p className="overline"><Icon name={featured.first ? "brand" : featuredEdition === "elusive" ? "radar" : "check"} size={16} /> {featured.first ? "World first" : featuredEdition === "elusive" ? "Elusive encounter" : "Latest addition"}</p>
           <h3 dir="auto">{featured.detail.species.name}</h3>
           <p dir="auto">{featured.detail.species.symbol} · {featuredForm.shape}{newReading ? " · New reading" : ""}</p>
           <Link className="secondary" href={`/species/${featured.detail.species.mint}`}>View specimen <Icon name="right" size={17} /></Link>
@@ -132,6 +134,7 @@ export function FieldLog() {
       </article>}
       {specimens.length > 0 && <div className="species-grid">{specimens.map(({ detail, first, collectedAt }) =>
         <SpeciesTile detail={detail} first={first} collectedAt={collectedAt} key={detail.species.mint} />)}</div>}
+      </div>
       {data && data.collection.length === 0 && <div className="empty first-page">
         <span className="finder-medal"><Icon name="collection" size={31} /></span>
         <h3>Your first specimen awaits</h3>
@@ -143,7 +146,7 @@ export function FieldLog() {
         {data.more && <button className="secondary" onClick={() => setPage(page + 1)}>Next page</button>}
       </div>}
     </section>
-    {data && <ExpeditionProgress record={data.progress} />}
+    {data && <><RankStrip record={data.progress} /><ExpeditionProgress record={data.progress} /></>}
     {data && data.progress.total > 0 && <Watch total={data.progress.total} revision={attempt} />}
     {data && (explorer?.handle ? (
       <section className="journal-expedition" id="explorer-account">

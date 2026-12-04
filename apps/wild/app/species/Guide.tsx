@@ -9,6 +9,7 @@ import { Icon } from "../Icons";
 
 export function Guide({ items, marked }: { items: CatalogueSpecies[]; marked: string[] }) {
   const [index, setIndex] = useState(0);
+  const [queued, setQueued] = useState<number | null>(null);
   const plate = useRef<HTMLElement>(null);
   const entry = items[index];
   const morphologies = useMemo(() => items.map(({ species }) => describe(species.mint)), [items]);
@@ -16,16 +17,20 @@ export function Guide({ items, marked }: { items: CatalogueSpecies[]; marked: st
   if (!entry) return null;
   const { species, observation } = entry;
   const recorded = captured.has(species.mint);
+  function select(next: number) { setQueued(next === index ? null : next); }
   return <div className="guide-book">
-    <section ref={plate} className="guide-plate" data-family={morphologies[index].family} data-recorded={recorded} tabIndex={-1} aria-label="Selected field plate">
-      <div className="plate-caption"><span className="overline"><Icon name="crosshair" size={15} /> Specimen</span>
-        <span className="plate-mark"><Icon name={recorded ? "check" : "crosshair"} size={15} /> {recorded ? "In your Journal" : "Unrecorded"}</span>
-      </div>
+    <section ref={plate} className="guide-plate" data-family={morphologies[index].family} data-recorded={recorded} tabIndex={-1} aria-label="Selected field plate" aria-busy={queued !== null}>
+      <p className="plate-mark"><Icon name={recorded ? "check" : "guide"} size={15} /> {recorded ? "In your Journal" : "Unrecorded"}</p>
       <div className="guide-art">
         <div className="engraving" aria-hidden="true" />
-        <div className="guide-creature" data-family={morphologies[index].family} key={species.mint}>
-          <Portrait encounter={morphologies[index]} label={recorded ? species.name + " organism" : "Silhouette of an unrecorded species"} observation={observation} />
-        </div>
+        {(queued === null ? [index] : [index, queued]).map((slot) => {
+          const { species: specimen, observation: reading } = items[slot];
+          const incoming = slot !== index;
+          return <div className="guide-creature" data-incoming={incoming} key={specimen.mint} aria-hidden={incoming || undefined}>
+            <Portrait encounter={morphologies[slot]} label={captured.has(specimen.mint) ? specimen.name + " organism" : "Silhouette of an unrecorded species"}
+              observation={reading} onReady={incoming ? () => { setIndex(slot); setQueued(null); } : undefined} />
+          </div>;
+        })}
       </div>
       <div className="plate-notes">
         <div aria-live="polite">
@@ -40,14 +45,14 @@ export function Guide({ items, marked }: { items: CatalogueSpecies[]; marked: st
         </div>
       </div>
       <div className="plate-nav">
-        <button aria-label="Previous specimen" disabled={index === 0} onClick={() => setIndex(index - 1)}><Icon name="left" size={17} /></button>
-        <button aria-label="Next specimen" disabled={index + 1 >= items.length} onClick={() => setIndex(index + 1)}><Icon name="right" size={17} /></button>
+        <button aria-label="Previous specimen" disabled={index === 0} onClick={() => select(index - 1)}><Icon name="left" size={17} /></button>
+        <button aria-label="Next specimen" disabled={index + 1 >= items.length} onClick={() => select(index + 1)}><Icon name="right" size={17} /></button>
       </div>
     </section>
     <div className="guide-index">
       {items.map(({ species: item }, itemIndex) => <button className="index-species" data-family={morphologies[itemIndex].family} data-recorded={captured.has(item.mint)} key={item.mint} aria-pressed={index === itemIndex}
         onClick={() => {
-          setIndex(itemIndex);
+          select(itemIndex);
           if (window.matchMedia("(max-width: 760px)").matches) {
             plate.current?.focus({ preventScroll: true });
             plate.current?.scrollIntoView({ block: "start", behavior: "instant" });

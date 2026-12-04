@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
 
 const marks = {
-  brand: <><path d="M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7" /><circle cx="12" cy="12" r="4" /></>,
+  brand: <path d="M12 2 14.6 9.4 22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z" />,
+  current: <path d="M2.5 9.5c3-3 5.7-3 8.9 0 3.1 3 5.8 3 10.1 0m-19 5c3-3 5.7-3 8.9 0 3.1 3 5.8 3 10.1 0" />,
+  journal: <path d="M5 3h14v18H5zM8 3v18m3-12h5m-5 4h5" />,
+  guide: <path d="M3 4.5h6.5L12 7l2.5-2.5H21v14h-6.5L12 21l-2.5-2.5H3zM12 7v14" />,
+  forward: <path d="M3 12h16m-7-7 7 7-7 7" />,
   radar: <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.3" /><path d="m12 12 6-6" /><circle cx="12" cy="12" r=".7" fill="currentColor" /></>,
   collection: <><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5" /></>,
   crosshair: <><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3m0 8v3a2 2 0 0 1-2 2h-3m-8 0H5a2 2 0 0 1-2-2v-3m9-8v8m-4-4h8" /></>,
@@ -23,7 +27,7 @@ const marks = {
 
 export function Icon({ name, size = 20 }: { name: keyof typeof marks; size?: number }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24"
-    fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+    fill="none" stroke="currentColor" strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round">
     {marks[name]}
   </svg>;
 }

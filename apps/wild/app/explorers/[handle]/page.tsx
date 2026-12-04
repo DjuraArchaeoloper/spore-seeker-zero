@@ -27,7 +27,6 @@ export default async function ExplorerPage({ params, searchParams }: Props) {
   return <main className="wrap registry expedition-page">
     <section className="expedition-banner">
       <div className="expedition-inscription">
-        <p className="overline"><Icon name="brand" size={16} /> A shared expedition</p>
         <h1>@{profile.handle}</h1>
         <p className="public-rank"><Icon name="laurel" size={17} /> {explorerRank(profile.progress).name}</p>
         <p>Carry this explorer’s spore into the Wilds. What you find can become part of their story.</p>
@@ -39,7 +38,7 @@ export default async function ExplorerPage({ params, searchParams }: Props) {
       </div>
     </section>
     <section className="expedition-trail history" aria-labelledby="spore-trail">
-      <p className="overline">What grew from here</p><h2 id="spore-trail">Spore trail</h2>
+      <h2 id="spore-trail">Spore trail</h2>
       {profile.trail.length ? <ul className="history-list lineage-list">{profile.trail.map((record, index) =>
         <DiscoveryRow record={record} name={record.name} key={index} />)}</ul>
         : <p className="note">This trail is waiting for its first branch.</p>}

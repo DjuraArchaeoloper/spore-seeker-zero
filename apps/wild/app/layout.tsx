@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Footer, Topbar } from "./Shell";
 import "./wild.css";
@@ -6,6 +6,7 @@ import "./game.css";
 import "./living.css";
 
 export const dynamic = "force-dynamic";
+export const viewport: Viewport = { themeColor: "#090e2d" };
 
 export const metadata: Metadata = {
   title: { default: "SPØR WILD · The Wilds", template: "%s · SPØR WILD" },

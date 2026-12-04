@@ -4,8 +4,8 @@ import { siteOrigin } from "./security";
 export function sharingMetadata(path: string, title: string, description: string, privateIndex = false): Metadata {
   const origin = siteOrigin();
   const canonical = origin ? new URL(path, origin) : undefined;
-  const image = origin ? new URL("/share/wild-v1.jpg", origin) : undefined;
-  const pictures = image ? [{ url: image, width: 1200, height: 630, alt: "SPØR WILD above an alien fossil reef" }] : undefined;
+  const image = origin ? new URL("/share/wild-v2.jpg", origin) : undefined;
+  const pictures = image ? [{ url: image, width: 1200, height: 630, alt: "SPØR WILD with Lanternveil in the Quiet Deep" }] : undefined;
   return {
     title, description,
     alternates: canonical ? { canonical } : undefined,

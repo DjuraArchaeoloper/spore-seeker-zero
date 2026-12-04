@@ -22,10 +22,10 @@ export default async function Catalogue({ searchParams }: { searchParams: Promis
   const progress = store.guideProgress(explorer?.id, items.slice(0, LIMIT).map(({ species }) => species.mint));
   return <main className="wrap registry guide">
     <div className="page-head guide-heading">
-      <div><p className="overline"><Icon name="map" size={16} /> Species archive</p><h1>Field <em>Guide</em></h1>
+      <div><h1>Field Guide</h1>
       </div>
       <div className="guide-controls">
-        <div className="guide-progress"><span><b>{progress.collected}</b> / {progress.total} recorded in your journal</span>
+        <div className="guide-progress"><span><b>{progress.collected}</b> / {progress.total} in your Journal</span>
           {progress.total > 0 && <progress value={progress.collected} max={progress.total} aria-label="Species collected" />}
         </div>
         <form action="/species" className="guide-search" role="search">

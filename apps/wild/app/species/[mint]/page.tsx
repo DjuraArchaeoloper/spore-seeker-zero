@@ -37,7 +37,7 @@ export default async function SpeciesPage({ params, searchParams }: Props) {
   return <main className="wrap registry creature-page">
     <Link className="quiet-link back-link" href="/species"><Icon name="left" size={16} /> Back to the Field Guide</Link>
     <div className="page-head specimen-head">
-      <div><p className="overline">Living field plate</p><h1 dir="auto">{species.name}</h1>
+      <div><h1 dir="auto">{species.name}</h1>
         <p dir="auto">{species.symbol}{first ? ` · ${HABITATS[first.habitat].name}` : ""}</p>
       </div>
       <Share label="Share this species" path={`/species/${mint}`} />

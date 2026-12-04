@@ -22,7 +22,7 @@ export default async function PublicSanctuary({ params }: { params: Promise<{ ha
   return <main className="wrap registry sanctuary">
     <Link className="quiet-link back-link" href={`/explorers/${handle}`}><Icon name="left" size={16} /> @{handle}’s expedition</Link>
     <div className="page-head sanctuary-head">
-      <div><p className="overline"><Icon name="leaf" size={16} /> Shared habitat</p><h1><span>@{handle}’s</span> <em>Sanctuary</em></h1></div>
+      <div><p className="overline"><Icon name="leaf" size={16} /> @{handle}’s shared habitat</p><h1>Sanctuary</h1></div>
       <Share label="Share sanctuary" path={`/explorers/${handle}/sanctuary`} />
     </div>
     <SanctuaryHabitat sanctuary={sanctuary} />

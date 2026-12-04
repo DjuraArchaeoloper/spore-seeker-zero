@@ -410,7 +410,9 @@ export function Dive({ habitat, signals, captured = empty, daily = empty, weekly
       <div ref={marker} className="dive-reticle" aria-hidden="true" hidden><div ref={meter} /><i /></div>
     </div>
     <div className="dive-controls">
-      <p id="swim-controls">{watching ? "Drag to look around." : "Drag to explore. Hold and follow a creature to capture."}
+      <p id="swim-controls">
+        <strong>{watching ? "Drag to look around" : "Hold and follow a creature"}</strong>
+        {!watching && <span className="roam-hint">Drag elsewhere to explore</span>}
         <span className="sr-only"> Use the left and right arrows to explore{watching ? "." : " or Enter to capture a nearby creature."}</span>
       </p>
       <div className="dive-instrument">

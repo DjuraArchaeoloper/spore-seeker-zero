@@ -5,17 +5,20 @@ import type { HabitatObservation } from "@spore/shared/habitat";
 import type { Anatomy, Encounter } from "./dive/anatomy";
 import { acquireCreature, AUTHORED_VERSION, paint, type CreatureArt } from "../creatures/authored/artist";
 
-function AnimalPlate({ profile, animate, label, observation, className }: {
+function AnimalPlate({ profile, animate, label, observation, className, onReady }: {
   profile: Anatomy;
   animate: boolean;
   label?: string;
   observation: HabitatObservation | null;
   className: string;
+  onReady?: () => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const refresh = useRef<() => void>(undefined);
   const reading = useRef(observation);
+  const readyCallback = useRef(onReady);
   reading.current = observation;
+  readyCallback.current = onReady;
   useEffect(() => {
     const element = ref.current;
     const ctx = element?.getContext("2d");
@@ -47,7 +50,10 @@ function AnimalPlate({ profile, animate, label, observation, className }: {
         paint(ctx, ready, [0, 0], radius, ready.family === "shell" ? 1 : -1, seconds, 1, effort, tier);
         ctx.restore();
         previous = now;
-        element.dataset.art = "ready";
+        if (element.dataset.art !== "ready") {
+          element.dataset.art = "ready";
+          readyCallback.current?.();
+        }
       }
       frame = animate && !motion.matches ? requestAnimationFrame(draw) : 0;
     }
@@ -98,11 +104,11 @@ function AnimalPlate({ profile, animate, label, observation, className }: {
     role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} />;
 }
 
-export function Portrait({ encounter, label, observation = null }: {
-  encounter: Encounter; label: string; observation?: HabitatObservation | null;
+export function Portrait({ encounter, label, observation = null, onReady }: {
+  encounter: Encounter; label: string; observation?: HabitatObservation | null; onReady?: () => void;
 }) {
   return <AnimalPlate key={encounter.model.genome} className="living-creature" profile={encounter.model} label={label}
-    observation={observation} animate />;
+    observation={observation} onReady={onReady} animate />;
 }
 
 export function Thumbnail({ encounter }: { encounter: Encounter }) {

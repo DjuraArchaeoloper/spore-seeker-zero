@@ -6,19 +6,19 @@ import { Icon } from "./Icons";
 import { Thumbnail } from "./Specimen";
 import { describe } from "./dive/anatomy";
 import { GameNav } from "./GameNav";
+import { Wordmark } from "./Wordmark";
 
 export function Topbar() {
   return <header className="topbar"><div className="wrap masthead">
     <Link className="brand" href="/" aria-label="SPØR WILD home">
-      <span className="brand-emblem"><Icon name="brand" size={24} /></span>
-      <span>SPØR<span className="brand-separator"> / </span><em>WILD</em></span>
+      <Wordmark />
     </Link>
     <GameNav />
   </div></header>;
 }
 
 export function Footer() {
-  return <footer className="wrap footer"><span>SPØR WILD</span>
+  return <footer className="wrap footer"><Link className="brand" href="/" aria-label="SPØR WILD home"><Wordmark /></Link>
     <div><Link href="/policies">Terms and privacy</Link>
       <a href={COINGECKO_ATTRIBUTION_URL} target="_blank" rel="noreferrer">Data provided by CoinGecko <Icon name="external" size={13} /></a></div>
   </footer>;

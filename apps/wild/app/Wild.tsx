@@ -15,6 +15,7 @@ import { Portrait } from "./Specimen";
 import { habitatArt, habitatTint, sound } from "./world";
 import { Dive } from "./dive/Dive";
 import { describe } from "./dive/anatomy";
+import { Wordmark } from "./Wordmark";
 
 const SOUND_KEY = "spor.wild.sound";
 const ARRIVAL_KEY = "spor.wild.entered";
@@ -29,18 +30,26 @@ function CatchPlate({ caught, close, awards }: { caught: Catch; close: () => voi
   const first = caught.discovery.first && caught.newDiscovery;
   const elusive = rarity(observation?.transactions24h ?? null) === "Elusive";
   const freshness = readingStatus(observation?.observedAt, Date.now());
-  const fact = freshness === "unavailable" ? null : observationNote(caught.discovery.habitat, observation);
+  const habitat = caught.discovery.habitat;
+  const longestWord = Math.max(1, ...species.name.split(/\s+/u).map((word) => [...word].length));
+  const fact = freshness === "unavailable" ? null : observationNote(habitat, observation);
   return <GameDialog title="caught-name" variant="discovery" dismiss={close}>
     <section className="catch-plate" data-celebration={first ? "first" : elusive ? "elusive" : "capture"}>
       <div className="catch-art">
-        <div className="catch-halo" aria-hidden="true"><i /><i /><i /></div>
-        <Portrait encounter={form} label={species.name + " organism"} observation={observation} />
+        <div className="sleeve-window">
+          <picture aria-hidden="true">
+            <source media="(max-width: 640px) and (orientation: portrait)" srcSet={habitatArt(habitat, "mobile")} />
+            <img className="sleeve-scene" src={habitatArt(habitat)} alt="" />
+          </picture>
+          <Portrait encounter={form} label={species.name + " organism"} observation={observation} />
+          <span className="sleeve-place">{HABITATS[habitat].name}</span>
+        </div>
       </div>
-      <div className="catch-record">
-        <p className="overline"><Icon name={first ? "brand" : "check"} size={19} />
+      <div className="catch-record" style={{ "--name-span": longestWord } as CSSProperties}>
+        <p className="edition-mark"><Icon name={first ? "brand" : elusive ? "radar" : "check"} size={18} />
           {first ? "World first discovery" : elusive ? "Elusive encounter" : caught.newCollection ? "Added to your journal" : "Encounter recorded"}</p>
         <h2 id="caught-name" dir="auto">{species.name}</h2>
-        <p className="catch-taxonomy"><span dir="auto">{species.symbol}</span> <span>·</span> {form.shape}{form.iridescent ? " · Iridescent morph" : ""}</p>
+        <p className="catch-taxonomy">{form.shape} <span dir="auto">{species.symbol} on Solana</span>{form.iridescent && <small>Iridescent morph</small>}</p>
         <div className="catch-observation">
           <p>{fact ?? form.note}</p>
           {fact && observation && <small>CoinGecko · {readingLabel[freshness]} · {date.format(new Date(observation.observedAt))} UTC</small>}
@@ -49,7 +58,7 @@ function CatchPlate({ caught, close, awards }: { caught: Catch; close: () => voi
         {!first && elusive && caught.newCollection && <p className="catch-earned"><Icon name="check" size={15} /> Added to your journal</p>}
         {awards.map((award) => <p className="catch-earned" key={award}><Icon name="check" size={15} /> {award}</p>)}
         <div className="actions">
-          <button data-dialog-primary className="primary" onClick={close}>Keep diving <Icon name="right" size={17} /></button>
+          <button data-dialog-primary className="primary" onClick={close}>Keep diving <Icon name="forward" size={17} /></button>
           <Link className="quiet-link" href={`/species/${species.mint}`}>Species entry <Icon name="right" size={15} /></Link>
         </div>
       </div>
@@ -228,7 +237,7 @@ export function Wild({ initialHabitat, inviter, direct, requireEntry }: { initia
 
   return <main className="world" data-place={habitat} data-arrival={arrived === true ? "dive" : "opening"}
     style={{ "--place-accent": habitatTint[habitat] } as CSSProperties}>
-    {arrived === null && <p className="sr-only" role="status">Opening the Wilds…</p>}
+    {arrived === null && <div className="world-loading"><Wordmark /><p role="status">Opening the Wilds…</p></div>}
     {arrived === false && <Opening enter={enter} inviter={inviter} />}
     {arrived && <section className="dive-hero" ref={section} aria-label={theme.name}>
       <Dive habitat={habitat} signals={survey?.signals ?? emptySignals} captured={captured}
@@ -236,8 +245,8 @@ export function Wild({ initialHabitat, inviter, direct, requireEntry }: { initia
       <div className="dive-shade" aria-hidden="true" />
       <div className="dive-heading wrap">
         <div className="dive-place" key={habitat}>
-          <p className="overline"><Icon name={theme.glyph} size={16} /> Habitat</p>
           <h1>{theme.name}</h1>
+          <button className="dive-map text-button" disabled={pending} onClick={(event) => openMap(event.currentTarget)}><Icon name="map" size={18} /> Habitat map</button>
           {inviter && <Link className="companion" href={`/explorers/${inviter}`}>With @{inviter}’s spore</Link>}
         </div>
         <div className="dive-mission">
@@ -258,7 +267,6 @@ export function Wild({ initialHabitat, inviter, direct, requireEntry }: { initia
       {pending && <p className="capture-pending" aria-hidden="true"><Icon name="brand" size={16} /> Recording encounter</p>}
       {error && <div className="dive-error" role="alert">{error} <button onClick={refresh}>Check again</button></div>}
       <div className="dive-edges wrap">
-        <button className="dive-map secondary" disabled={pending} onClick={(event) => openMap(event.currentTarget)}><Icon name="map" size={18} /> Habitat map</button>
         <div className="dive-meta">
           <Link href="/collection"><strong>{count}</strong>{next ? ` / ${next} to milestone` : " found here"}</Link>
           {survey?.status === "cached" && <span>Last known sightings</span>}
@@ -277,7 +285,7 @@ export function Wild({ initialHabitat, inviter, direct, requireEntry }: { initia
     {caught && <CatchPlate caught={caught} close={close} awards={awards} />}
     {map && <GameDialog title="chart-title" variant="chart" dismiss={closeMap}>
       <div className="chart-heading">
-        <h2 id="chart-title">Habitat <em>map</em></h2>
+        <h2 id="chart-title">Habitat map</h2>
       </div>
       <nav className="chart-grid" aria-label="Habitats">
         {HABITAT_IDS.map((id) => <button key={id} aria-pressed={id === habitat} disabled={pending} onClick={() => travel(id)}

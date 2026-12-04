@@ -5,9 +5,9 @@ import { usePathname } from "next/navigation";
 import { Icon } from "./Icons";
 
 const pages = [
-  { path: "/", label: "Explore", icon: "compass" },
-  { path: "/species", label: "Field Guide", icon: "map" },
-  { path: "/collection", label: "My Journal", icon: "collection" },
+  { path: "/", label: "Dive", icon: "current" },
+  { path: "/species", label: "Field Guide", icon: "guide" },
+  { path: "/collection", label: "Journal", icon: "journal" },
   { path: "/expeditions", label: "Expeditions", icon: "laurel" },
 ] as const;
 
