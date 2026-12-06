@@ -61,8 +61,9 @@ export function validateDeployment() {
   if (!keyPattern.test(process.env.WILD_OPS_TOKEN ?? "") || process.env.WILD_OPS_TOKEN === process.env.WILD_SECURITY_KEY) {
     throw new Error("WILD_OPS_TOKEN must be a separate 32-byte secret encoded as hex.");
   }
-  // Preview deployments are not a public launch; the operator and contact are required everywhere else.
-  if (process.env.VERCEL_ENV === "preview") return;
+  // Preview deployments are not a public launch; the operator and contact are required everywhere else, unless the
+  // owner has explicitly deferred them (WILD_OPERATOR_GATE=deferred, hackathon build of 2026-12-06). Remove before launch.
+  if (process.env.VERCEL_ENV === "preview" || process.env.WILD_OPERATOR_GATE === "deferred") return;
   if (!process.env.WILD_OPERATOR_NAME?.trim() || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(process.env.WILD_CONTACT_EMAIL ?? "")) {
     throw new Error("WILD_OPERATOR_NAME and WILD_CONTACT_EMAIL are required in public mode.");
   }
