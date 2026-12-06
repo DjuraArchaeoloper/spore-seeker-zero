@@ -146,7 +146,7 @@ export async function resolveScannedMint(mint: string): Promise<ScanResolution> 
   let notFound = false;
   await providerJob(`scan:${mint}`, 0, async (get) => {
     try {
-      payload = await get(`/networks/solana/tokens/${mint}/pools?include=base_token&page=1`);
+      payload = await get(`/networks/solana/tokens/${mint}/pools?include=base_token,quote_token&page=1&sort=h24_volume_usd_liquidity_desc`);
     } catch (error) {
       if (error instanceof CoinGeckoHttpError && error.status === 404) { notFound = true; return; }
       throw error;
@@ -161,10 +161,20 @@ export async function resolveScannedMint(mint: string): Promise<ScanResolution> 
   const now = Date.now();
   const observedAt = new Date(now).toISOString();
   const pinned = (await store.species(mint))?.species.pool;
+  // Every (habitat, pool) pair the existing eligibility rules allow for this token.
+  const eligible: { habitat: Habitat; reading: Reading }[] = [];
   for (const habitat of SCAN_HABITAT_ORDER) {
     let readings: Reading[];
-    try { readings = parseHabitat(payload, habitat, observedAt).filter(({ species }) => species.mint === mint); } catch { readings = []; }
-    const reading = readings.find(({ species }) => species.pool === pinned) ?? readings[0];
+    try { readings = parseHabitat(payload, habitat, observedAt, mint).filter(({ species }) => species.mint === mint); } catch { readings = []; }
+    for (const reading of readings) eligible.push({ habitat, reading });
+  }
+  // Judge the token by its main pool: the pinned one, else the eligible pool with the most 24 h volume. (Not reserve:
+  // fresh spam pools routinely report billions in "liquidity"; traded volume is much harder to fake.)
+  const volume = (reading: Reading) => reading.observation.volume24hUsd ?? 0;
+  const main = eligible.find(({ reading }) => reading.species.pool === pinned)?.reading.species.pool
+    ?? eligible.reduce<Reading | null>((best, { reading }) => !best || volume(reading) > volume(best) ? reading : best, null)?.species.pool;
+  for (const habitat of SCAN_HABITAT_ORDER) {
+    const reading = eligible.find((entry) => entry.habitat === habitat && entry.reading.species.pool === main)?.reading;
     if (!reading) continue;
     await store.registerScanned(reading.species, reading.observation, now);
     const registered = (await store.species(mint))!.species;

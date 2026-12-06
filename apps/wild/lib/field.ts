@@ -31,15 +31,25 @@ function rows(payload: unknown, limit: number) {
   return { data: envelope.data, included: envelope.included };
 }
 
-function parseRow(raw: unknown, observedAt: string) {
+/**
+ * One pool row. Species are keyed by the pool's base token, except when `quoteFor` names a token that sits on the
+ * quote side (e.g. USDC in SOL/USDC): then the row describes that token, with pool-level readings (liquidity, volume,
+ * swaps, age) and no price movement, because the pool's 24 h price change belongs to the base token.
+ */
+function parseRow(raw: unknown, observedAt: string, quoteFor?: string) {
   const row = asRecord(raw);
   const attributes = asRecord(row?.attributes);
   const pool = attributes?.address;
   if (!isCanonicalSolanaAddress(pool) || row?.type !== "pool" || row.id !== `solana_${pool}`) return null;
   const relation = asRecord(asRecord(asRecord(row.relationships)?.base_token)?.data);
   if (relation?.type !== "token" || typeof relation.id !== "string" || !relation.id.startsWith("solana_")) return null;
-  const mint = relation.id.slice(7);
+  let mint = relation.id.slice(7);
   if (!isCanonicalSolanaAddress(mint)) return null;
+  let quoteSide = false;
+  if (quoteFor && mint !== quoteFor) {
+    const quote = asRecord(asRecord(asRecord(row.relationships)?.quote_token)?.data);
+    if (quote?.type === "token" && quote.id === `solana_${quoteFor}`) { mint = quoteFor; quoteSide = true; }
+  }
   const createdAt = attributes?.pool_created_at;
   const ageDays = (Date.parse(observedAt) - (typeof createdAt === "string" ? Date.parse(createdAt) : NaN)) / DAY;
   if (!Number.isFinite(ageDays) || ageDays < 0) return null;
@@ -47,12 +57,12 @@ function parseRow(raw: unknown, observedAt: string) {
     observedAt, poolAgeDays: ageDays, reserveUsd: metric(attributes?.reserve_in_usd),
     volume24hUsd: metric(asRecord(attributes?.volume_usd)?.h24),
     transactions24h: swapCount(attributes?.transactions),
-    priceMovement24hPct: metric(asRecord(attributes?.price_change_percentage)?.h24, true),
+    priceMovement24hPct: quoteSide ? null : metric(asRecord(attributes?.price_change_percentage)?.h24, true),
   };
   return { pool, mint, observation };
 }
 
-export function parseHabitat(payload: unknown, habitat: Habitat, observedAt: string): Reading[] {
+export function parseHabitat(payload: unknown, habitat: Habitat, observedAt: string, quoteFor?: string): Reading[] {
   const { data, included } = rows(payload, 20);
   if (!Array.isArray(included) || included.length > 40) throw new CoinGeckoSchemaError("Missing token identities");
   const tokens = new Map<string, { name: string; symbol: string }>();
@@ -69,7 +79,7 @@ export function parseHabitat(payload: unknown, habitat: Habitat, observedAt: str
   let valid = 0;
   const byMint = new Map<string, Reading>();
   for (const raw of data) {
-    const row = parseRow(raw, observedAt);
+    const row = parseRow(raw, observedAt, quoteFor);
     const token = row && tokens.get(row.mint);
     if (!row || !token) continue;
     valid++;
@@ -84,10 +94,11 @@ export function parseHabitat(payload: unknown, habitat: Habitat, observedAt: str
         && transactions24h !== null && transactions24h < 500,
     };
     if (!eligible[habitat]) continue;
+    const reading = { species: { mint, ...token, pool, observedAt, liquidityUsd: reserveUsd, swaps24h: transactions24h }, observation };
+    // A scan (quoteFor) wants every eligible pool of its token, to pick the real main pool itself.
+    if (quoteFor) { if (mint === quoteFor) byMint.set(pool, reading); continue; }
     const previous = byMint.get(mint);
-    if (!previous || reserveUsd > previous.species.liquidityUsd) {
-      byMint.set(mint, { species: { mint, ...token, pool, observedAt, liquidityUsd: reserveUsd, swaps24h: transactions24h }, observation });
-    }
+    if (!previous || reserveUsd > previous.species.liquidityUsd) byMint.set(mint, reading);
   }
   if (data.length && !valid) throw new CoinGeckoSchemaError("No valid Solana token identities in pool response");
   const order = (reading: Reading) => {
@@ -109,7 +120,9 @@ export function surveySignal({ species, observation }: Reading): Signal {
 export function parsePoolObservations(payload: unknown, expected: Map<string, string>, observedAt: string) {
   const result = new Map<string, HabitatObservation>();
   for (const raw of rows(payload, expected.size).data) {
-    const row = parseRow(raw, observedAt);
+    // A species pinned on the quote side (scanned stablecoins and the like) keeps its quote-side reading.
+    const address = asRecord(asRecord(raw)?.attributes)?.address;
+    const row = parseRow(raw, observedAt, typeof address === "string" ? expected.get(address) : undefined);
     if (!row || expected.get(row.pool) !== row.mint || result.has(row.mint)) {
       throw new CoinGeckoSchemaError("Invalid monitored Solana pool");
     }
