@@ -46,23 +46,23 @@ async function readBody(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  const store = getStore();
+  const store = await getStore();
   const now = Date.now();
-  const actor = store.actor(sessionCookie(request.cookies), now);
+  const actor = await store.actor(sessionCookie(request.cookies), now);
   const view = request.nextUrl.searchParams.get("view");
   if (view === "changes") {
-    if (!actor) return json(store.collectionWatch("", now));
-    return json(store.allow(`watch:${actor.id}`, 6, MINUTE, now) ? await refreshCollection(actor.id) : store.collectionWatch(actor.id, now));
+    if (!actor) return json(await store.collectionWatch("", now));
+    return json(await store.allow(`watch:${actor.id}`, 6, MINUTE, now) ? await refreshCollection(actor.id) : await store.collectionWatch(actor.id, now));
   }
   const raw = request.nextUrl.searchParams.get("page") ?? "1";
   const page = /^\d{1,5}$/.test(raw) ? Math.max(1, Number(raw)) : 1;
   const size = view === "sanctuary" ? 18 : LIMIT;
   const search = view === "sanctuary" ? (request.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 80) : "";
-  const collection = actor ? store.collection(actor.id, size + 1, (page - 1) * size, search) : [];
+  const collection = actor ? await store.collection(actor.id, size + 1, (page - 1) * size, search) : [];
   return json({
     explorer: actor ? { handle: actor.handle, invite: actor.handle ? actor.invite : null } : null,
-    collection: collection.slice(0, size), more: collection.length > size, firstCatchRequired: publicMode(), progress: store.progress(actor?.id, now),
-    ...(view === "sanctuary" ? { sanctuary: actor ? store.sanctuary(actor.id) : null } : {}),
+    collection: collection.slice(0, size), more: collection.length > size, firstCatchRequired: publicMode(), progress: await store.progress(actor?.id, now),
+    ...(view === "sanctuary" ? { sanctuary: actor ? await store.sanctuary(actor.id) : null } : {}),
   });
 }
 
@@ -72,52 +72,52 @@ export async function POST(request: NextRequest) {
   if (request.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json") return message("Expected JSON.", 415);
   const body = await readBody(request);
   if (!body) return message("Invalid field log request.", 400);
-  const store = getStore();
+  const store = await getStore();
   const now = Date.now();
   const session = sessionCookie(request.cookies);
   const invite = typeof body.invite === "string" ? body.invite : undefined;
-  const actor = store.actor(session, now);
+  const actor = await store.actor(session, now);
   const network = clientBucket(request);
   try {
     if ((body.action === "discover" || body.action === "capture") && isHabitat(body.habitat) && isCanonicalSolanaAddress(body.mint)) {
       if (publicMode() && !verifySighting(body.sighting, fieldBinding(request), body.habitat, body.mint, now)) {
         return message("That sighting has expired. Check the habitat again.", 409);
       }
-      if (!store.allow(`discovery:network:${network}`, 150, MINUTE, now) ||
-          !store.allow(actor ? `discover:${actor.id}` : "discover:anonymous", actor ? 40 : 350, MINUTE, now)) {
+      if (!await store.allow(`discovery:network:${network}`, 150, MINUTE, now) ||
+          !await store.allow(actor ? `discover:${actor.id}` : "discover:anonymous", actor ? 40 : 350, MINUTE, now)) {
         return limited("The field is busy. Try again in a minute.");
       }
-      if (body.action === "capture" && actor && !store.allow(`capture:burst:${actor.id}`, 6, 10_000, now)) {
+      if (body.action === "capture" && actor && !await store.allow(`capture:burst:${actor.id}`, 6, 10_000, now)) {
         return limited("Give the habitat a moment, then try again.", 10);
       }
-      const result = body.action === "capture" ? store.capture(session, body.habitat, body.mint, invite, now, metricsAllowed(request.headers))
-        : store.discover(session, body.habitat, body.mint, invite, now);
+      const result = body.action === "capture" ? await store.capture(session, body.habitat, body.mint, invite, now, metricsAllowed(request.headers))
+        : await store.discover(session, body.habitat, body.mint, invite, now);
       const response = json(result.finding);
       return result.token ? setSession(response, result.token, origin, SESSION_SECONDS) : response;
     }
     if (body.action === "collect" && isCanonicalSolanaAddress(body.mint)) {
       if (!actor) return message("Scan this species again to start an expedition.", 401);
-      if (!store.allow(`collect:${actor.id}`, 40, MINUTE, now)) return limited("Try collecting again in a minute.");
-      return json(store.collect(session, body.mint, now));
+      if (!await store.allow(`collect:${actor.id}`, 40, MINUTE, now)) return limited("Try collecting again in a minute.");
+      return json(await store.collect(session, body.mint, now));
     }
     if (body.action === "sanctuary") {
       if (!actor) return message("Capture a specimen to start your sanctuary.", 401);
       const mints = body.mints;
       if (!isHabitat(body.habitat) || typeof body.publish !== "boolean" || !Array.isArray(mints)
         || mints.length > SANCTUARY_LIMIT || !mints.every(isCanonicalSolanaAddress)) return message("Choose a habitat and up to six collected specimens.", 400);
-      if (!store.allow(`sanctuary:${actor.id}`, 30, MINUTE, now)) return limited("Try saving again in a minute.");
-      return json(store.saveSanctuary(session, body.habitat, mints, body.publish, now));
+      if (!await store.allow(`sanctuary:${actor.id}`, 30, MINUTE, now)) return limited("Try saving again in a minute.");
+      return json(await store.saveSanctuary(session, body.habitat, mints, body.publish, now));
     }
     if (body.action === "shared") {
       if (actor && metricsAllowed(request.headers)) {
         const kind = body.kind;
         if ((kind === "species" || kind === "sanctuary" || kind === "spore") &&
-            store.allow(`sharing:${actor.id}`, 8, MINUTE, now)) store.recordMetric(actor.id, `${kind}_shares`, now);
+            await store.allow(`sharing:${actor.id}`, 8, MINUTE, now)) await store.recordMetric(actor.id, `${kind}_shares`, now);
       }
       return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
     }
     if (body.action === "logout") {
-      store.logout(session);
+      await store.logout(session);
       return setSession(json({ ok: true }), "", origin, 0);
     }
     if (body.action === "register" || body.action === "login") {
@@ -127,21 +127,21 @@ export async function POST(request: NextRequest) {
       if (registering && (reservedHandle(handle) || body.policy !== POLICY_VERSION)) {
         return message(reservedHandle(handle) ? "Choose another explorer handle." : "Accept the player terms before creating an account.", 400);
       }
-      if (registering && publicMode() && (!actor || !store.hasCollection(actor.id))) {
+      if (registering && publicMode() && (!actor || !await store.hasCollection(actor.id))) {
         return message("Record your first specimen before naming your expedition.", 403);
       }
-      if (!store.allow(`auth:${body.action}:source:${network}`, registering ? 5 : 24, 10 * MINUTE, now)
-        || !store.allow(`auth:${body.action}:handle:${handle}`, 7, 10 * MINUTE, now)
-        || !store.allow(`auth:${body.action}:global`, registering ? 48 : 96, MINUTE, now)) {
+      if (!await store.allow(`auth:${body.action}:source:${network}`, registering ? 5 : 24, 10 * MINUTE, now)
+        || !await store.allow(`auth:${body.action}:handle:${handle}`, 7, 10 * MINUTE, now)
+        || !await store.allow(`auth:${body.action}:global`, registering ? 48 : 96, MINUTE, now)) {
         return limited("Too many attempts. Try again later.", 600);
       }
       if (registering) {
         const password = await hashPassword(body.password);
-        return setSession(json({ ok: true }, 201), store.register(session, handle, password, invite, Date.now(), POLICY_VERSION), origin, SESSION_SECONDS);
+        return setSession(json({ ok: true }, 201), await store.register(session, handle, password, invite, Date.now(), POLICY_VERSION), origin, SESSION_SECONDS);
       }
-      const credential = store.credential(handle);
+      const credential = await store.credential(handle);
       if (!await verifyPassword(body.password, credential?.password) || !credential) return message("Handle or passphrase did not match.", 401);
-      return setSession(json({ ok: true }), store.login(credential.id, Date.now()), origin, SESSION_SECONDS);
+      return setSession(json({ ok: true }), await store.login(credential.id, Date.now()), origin, SESSION_SECONDS);
     }
     return message("Unknown field log action.", 400);
   } catch (error) {

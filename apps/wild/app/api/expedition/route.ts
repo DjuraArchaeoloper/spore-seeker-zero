@@ -8,9 +8,9 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   const route = await surveyWeekly();
   const now = Date.now();
-  const store = getStore();
-  const actor = store.actor(sessionCookie(request.cookies), now);
-  const progress = store.progress(actor?.id, now).weekly;
+  const store = await getStore();
+  const actor = await store.actor(sessionCookie(request.cookies), now);
+  const progress = (await store.progress(actor?.id, now)).weekly;
   return Response.json({ route: route?.week === progress.week ? route : null, progress }, {
     headers: { "Cache-Control": "no-store" },
   });

@@ -17,7 +17,7 @@ const reading = (address) => ({
   observation,
 });
 
-test("WILD anatomy retains known genomes and derives eight structures and iridescent morphs", () => {
+test("WILD anatomy retains known genomes and derives eight structures and iridescent morphs", async () => {
   assert.equal(anatomy(mint).version, ANATOMY_VERSION);
   assert.equal(anatomy(mint).genome, genomeForMint(mint));
   assert.deepEqual(anatomy(mint), anatomy(mint));
@@ -33,7 +33,7 @@ test("WILD anatomy retains known genomes and derives eight structures and irides
   assert.ok(iridescent > 0 && iridescent < 12);
 });
 
-test("species move independently and each water has its own current; reduced motion parks wildlife", () => {
+test("species move independently and each water has its own current; reduced motion parks wildlife", async () => {
   const signal = { mint, ageDays: 5, movement: null, swaps: null };
   const a = anatomy(mint);
   const b = anatomy(otherMint);
@@ -43,7 +43,7 @@ test("species move independently and each water has its own current; reduced mot
   assert.deepEqual(habitatPosition("reef", a, signal, 0, 1, true), habitatPosition("reef", a, signal, 0, 30, true));
 });
 
-test("the capture ring advances while aligned and decays outside the creature’s range", () => {
+test("the capture ring advances while aligned and decays outside the creature’s range", async () => {
   let progress = 0;
   for (let i = 0; i < 10; i++) progress = trackCapture(progress, 15, 85, .049);
   assert.equal(progress, 1);
@@ -52,39 +52,39 @@ test("the capture ring advances while aligned and decays outside the creature’
   assert.equal(trackCapture(0, 3, 85, 60), trackCapture(0, 3, 85, .055));
 });
 
-test("a capture awards the first claim and journal entry together, and the pinned daily persists through a survey refresh", () => {
-  const store = openStore(":memory:");
+test("a capture awards the first claim and journal entry together, and the pinned daily persists through a survey refresh", async () => {
+  const store = await openStore(":memory:");
   try {
     const habitat = expeditionHabitat(now);
-    store.saveSurvey(habitat, [reading(mint), reading(otherMint)], now);
-    const snapshot = store.ensureDaily(store.survey(habitat, now), now);
+    await store.saveSurvey(habitat, [reading(mint), reading(otherMint)], now);
+    const snapshot = await store.ensureDaily(await store.survey(habitat, now), now);
     assert.equal(snapshot.day, expeditionDay(now));
     assert.equal(snapshot.signals.length, 2);
-    assert.throws(() => store.capture(undefined, "deep" === habitat ? "reef" : "deep", mint, undefined, now), /unavailable/);
-    const result = store.capture(undefined, habitat, mint, undefined, now + 1);
+    await assert.rejects(() => store.capture(undefined, "deep" === habitat ? "reef" : "deep", mint, undefined, now), /unavailable/);
+    const result = await store.capture(undefined, habitat, mint, undefined, now + 1);
     assert.equal(result.finding.collected, true);
     assert.equal(result.finding.newCollection, true);
     assert.equal(result.finding.discovery.first, true);
     assert.equal(result.finding.progress.habitats[habitat], 1);
     assert.deepEqual(result.finding.progress.daily.seen, [mint]);
-    const repeat = store.capture(result.token, habitat, mint, undefined, now + 2);
+    const repeat = await store.capture(result.token, habitat, mint, undefined, now + 2);
     assert.equal(repeat.finding.newCollection, false);
     assert.equal(repeat.finding.progress.habitats[habitat], 1);
     assert.deepEqual(repeat.finding.progress.daily.seen, [mint]);
-    store.saveSurvey(habitat, [], now + 1000);
-    assert.deepEqual(store.ensureDaily(store.survey(habitat, now + 1000), now + 1000), snapshot);
-    const finished = store.capture(result.token, habitat, otherMint, undefined, now + 2000);
+    await store.saveSurvey(habitat, [], now + 1000);
+    assert.deepEqual(await store.ensureDaily(await store.survey(habitat, now + 1000), now + 1000), snapshot);
+    const finished = await store.capture(result.token, habitat, otherMint, undefined, now + 2000);
     assert.equal(finished.finding.progress.daily.seen.length, 2);
     assert.equal(finished.finding.progress.expeditions, 1);
-    const tomorrow = store.progress(store.actor(result.token, now + UTC_DAY).id, now + UTC_DAY);
+    const tomorrow = await store.progress((await store.actor(result.token, now + UTC_DAY)).id, now + UTC_DAY);
     assert.equal(tomorrow.daily.seen.length, 0);
     assert.equal(tomorrow.total, 2);
     assert.equal(tomorrow.expeditions, 1);
-    assert.throws(() => store.capture(result.token, habitat, mint, undefined, now + UTC_DAY), /unavailable/);
+    await assert.rejects(() => store.capture(result.token, habitat, mint, undefined, now + UTC_DAY), /unavailable/);
   } finally { store.close(); }
 });
 
-test("field notes describe the observed pool and preserve the sign and missing-data state", () => {
+test("field notes describe the observed pool and preserve the sign and missing-data state", async () => {
   assert.match(observationNote("reef", observation), /1 day old/);
   assert.match(observationNote("storm", observation), /-16%/);
   assert.match(observationNote("deep", observation), /61 swaps/);

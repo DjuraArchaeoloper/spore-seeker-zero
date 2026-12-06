@@ -1,7 +1,9 @@
-import { createHash, randomBytes } from "node:crypto";
-import { closeSync, mkdirSync, openSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+﻿import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { createClient, type Client, type InStatement, type InValue, type ResultSet } from "@libsql/client";
 import type { HabitatObservation } from "@spore/shared/habitat";
 import type {
   CatalogueSpecies, CollectionItem, Discovery, Evolution, Finding, Habitat, Historical, Reading, Signal, Survey,
@@ -16,6 +18,11 @@ import type { Species } from "../species.ts";
 export const SURVEY_TTL = FRESH_FOR;
 export const SURVEY_MAX_AGE = DAY;
 export const SESSION_SECONDS = 30 * 24 * 3600;
+export const MOBILE_TOKEN_SECONDS = 90 * 24 * 3600;
+/** A grant lives long enough to play the hold-to-catch, and no longer. */
+export const GRANT_LIFETIME = 5 * 60_000;
+/** The hold-to-catch takes longer than this; a capture that arrives sooner did not play it. */
+export const GRANT_MIN_HOLD = 900;
 
 type Actor = { id: string; handle: string | null; invite: string };
 type Credential = { id: string; password: string };
@@ -25,24 +32,58 @@ type CollectionRow = RegistryRow & { collected_at: number; first: number };
 type TrailRow = DiscoveryRow & { name: string };
 type SurveyRow = { observed_at: number; signals: string };
 type DailyRow = { day: string; habitat: Habitat; surveyed_at: string; signals: string };
-export const SCHEMA_VERSION = 1;
+type Row = Record<string, InValue>;
+/** Anything that can run a statement: the client itself or an open write transaction. */
+type Exec = { execute(statement: InStatement): Promise<ResultSet> };
+
+export const SCHEMA_VERSION = 2;
 export const DATABASE_APPLICATION_ID = 0x53505744;
 type Metric = "first_captures" | "returning_explorers" | "species_shares" | "sanctuary_shares" | "spore_shares";
-function configuredLimit(value: string | undefined, max: number) {
-  return /^\d+$/.test(value ?? "") ? Math.min(max, Math.max(1, Number(value))) : max;
+
+/** Provider ceilings. Defaults stay conservative; operators raise them per plan through the environment. */
+export const PROVIDER_CEILING = { minute: 500, day: 16_000 };
+function configuredLimit(value: string | undefined, fallback: number, ceiling: number) {
+  return /^\d+$/.test(value ?? "") ? Math.min(ceiling, Math.max(1, Number(value))) : fallback;
 }
 
 const iso = (date: number) => new Date(date).toISOString();
 const random = () => randomBytes(24).toString("base64url");
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
+const tokenPattern = /^[A-Za-z0-9_-]{32}$/;
+/** libsql closes native handles lazily on Windows; temporary folders are removed when possible. */
+function removeQuietly(folder: string) {
+  try { rmSync(folder, { recursive: true, force: true }); } catch { /* left for the OS temp cleaner */ }
+}
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 export class StoreError extends Error {
-  readonly code: "unavailable" | "undiscovered" | "handle" | "session" | "sanctuary";
+  readonly code: "unavailable" | "undiscovered" | "handle" | "session" | "sanctuary" | "grant" | "early";
 
   constructor(code: StoreError["code"]) {
     super(code);
     this.code = code;
   }
+}
+
+function plain(result: ResultSet): Row[] {
+  return result.rows.map((row) => Object.fromEntries(result.columns.map((column, index) => [column, row[index]])));
+}
+async function all<T = Row>(x: Exec, sql: string, ...args: InValue[]): Promise<T[]> {
+  return plain(await x.execute({ sql, args })) as T[];
+}
+async function one<T = Row>(x: Exec, sql: string, ...args: InValue[]): Promise<T | undefined> {
+  return (await all<T>(x, sql, ...args))[0];
+}
+async function run(x: Exec, sql: string, ...args: InValue[]) {
+  return (await x.execute({ sql, args })).rowsAffected;
+}
+async function count(x: Exec, sql: string, ...args: InValue[]) {
+  return Number((await one<{ n: number }>(x, sql, ...args))?.n ?? 0);
+}
+
+function busy(error: unknown) {
+  const text = `${(error as { code?: string })?.code ?? ""} ${(error as Error)?.message ?? ""}`;
+  return /SQLITE_BUSY|database is locked|SQLITE_LOCKED/i.test(text);
 }
 
 function discovery(row: DiscoveryRow): Discovery {
@@ -53,7 +94,7 @@ function specimen(row: RegistryRow): CatalogueSpecies {
   const observation = row.observation ? JSON.parse(row.observation) as HabitatObservation : null;
   const source = JSON.parse(row.data) as Species;
   const base = { ...source, name: providerText(source.name, 100) || source.mint,
-    symbol: providerText(source.symbol, 24) || "—" };
+    symbol: providerText(source.symbol, 24) || "â€”" };
   return {
     species: observation ? {
       ...base, observedAt: observation.observedAt, swaps24h: observation.transactions24h,
@@ -64,177 +105,253 @@ function specimen(row: RegistryRow): CatalogueSpecies {
   };
 }
 
-export function openStore(path: string) {
-  if (path !== ":memory:") {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    closeSync(openSync(path, "a", 0o600));
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS explorers (
+    id TEXT PRIMARY KEY, handle TEXT UNIQUE, password TEXT,
+    invite TEXT NOT NULL UNIQUE, invited_by TEXT REFERENCES explorers(id)
+  ) STRICT`,
+  "CREATE INDEX IF NOT EXISTS explorers_lineage ON explorers(invited_by)",
+  `CREATE TABLE IF NOT EXISTS sessions (
+    hash TEXT PRIMARY KEY, explorer_id TEXT NOT NULL REFERENCES explorers(id), expires_at INTEGER NOT NULL
+  ) STRICT`,
+  "CREATE INDEX IF NOT EXISTS sessions_explorer ON sessions(explorer_id)",
+  "CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at)",
+  `CREATE TABLE IF NOT EXISTS registry (
+    mint TEXT PRIMARY KEY, pool TEXT NOT NULL, data TEXT NOT NULL, registered_at INTEGER NOT NULL,
+    current_observation TEXT, current_at INTEGER, historical TEXT, historical_at INTEGER
+  ) STRICT`,
+  "CREATE INDEX IF NOT EXISTS directory_order ON registry(registered_at DESC, mint)",
+  `CREATE TABLE IF NOT EXISTS surveys (
+    habitat TEXT PRIMARY KEY, observed_at INTEGER NOT NULL, signals TEXT NOT NULL
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS observations (
+    mint TEXT NOT NULL REFERENCES registry(mint), observed_at INTEGER NOT NULL, data TEXT NOT NULL,
+    PRIMARY KEY (mint, observed_at)
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS discoveries (
+    mint TEXT NOT NULL REFERENCES registry(mint), explorer_id TEXT NOT NULL REFERENCES explorers(id),
+    habitat TEXT NOT NULL, discovered_at INTEGER NOT NULL, PRIMARY KEY (mint, explorer_id)
+  ) STRICT`,
+  "CREATE INDEX IF NOT EXISTS explorer_discoveries ON discoveries(explorer_id)",
+  "CREATE INDEX IF NOT EXISTS discovery_history ON discoveries(mint, discovered_at DESC)",
+  `CREATE TABLE IF NOT EXISTS first_discoveries (
+    mint TEXT PRIMARY KEY, explorer_id TEXT NOT NULL, FOREIGN KEY (mint, explorer_id) REFERENCES discoveries(mint, explorer_id)
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS collections (
+    explorer_id TEXT NOT NULL, mint TEXT NOT NULL, collected_at INTEGER NOT NULL,
+    PRIMARY KEY (explorer_id, mint), FOREIGN KEY (mint, explorer_id) REFERENCES discoveries(mint, explorer_id)
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS daily_expeditions (
+    day TEXT PRIMARY KEY, habitat TEXT NOT NULL, surveyed_at TEXT NOT NULL, signals TEXT NOT NULL
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS daily_captures (
+    day TEXT NOT NULL REFERENCES daily_expeditions(day), explorer_id TEXT NOT NULL,
+    mint TEXT NOT NULL, PRIMARY KEY (day, explorer_id, mint),
+    FOREIGN KEY (explorer_id, mint) REFERENCES collections(explorer_id, mint)
+  ) STRICT`,
+  "CREATE INDEX IF NOT EXISTS daily_captures_explorer ON daily_captures(explorer_id, day)",
+  `CREATE TABLE IF NOT EXISTS habitat_captures (
+    explorer_id TEXT NOT NULL, mint TEXT NOT NULL, habitat TEXT NOT NULL,
+    PRIMARY KEY (explorer_id, mint, habitat),
+    FOREIGN KEY (explorer_id, mint) REFERENCES collections(explorer_id, mint)
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS weekly_routes (
+    week TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, targets TEXT NOT NULL
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS weekly_captures (
+    week TEXT NOT NULL REFERENCES weekly_routes(week), explorer_id TEXT NOT NULL,
+    mint TEXT NOT NULL, PRIMARY KEY (week, explorer_id, mint),
+    FOREIGN KEY (explorer_id, mint) REFERENCES collections(explorer_id, mint)
+  ) STRICT`,
+  "CREATE INDEX IF NOT EXISTS weekly_captures_explorer ON weekly_captures(explorer_id, week)",
+  `CREATE TABLE IF NOT EXISTS sanctuaries (
+    explorer_id TEXT PRIMARY KEY REFERENCES explorers(id), habitat TEXT NOT NULL,
+    published INTEGER NOT NULL DEFAULT 0
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS sanctuary_residents (
+    explorer_id TEXT NOT NULL REFERENCES sanctuaries(explorer_id), mint TEXT NOT NULL,
+    slot INTEGER NOT NULL CHECK (slot >= 0 AND slot < ${SANCTUARY_LIMIT}),
+    PRIMARY KEY (explorer_id, mint), UNIQUE (explorer_id, slot),
+    FOREIGN KEY (explorer_id, mint) REFERENCES collections(explorer_id, mint)
+  ) STRICT`,
+  "CREATE INDEX IF NOT EXISTS collections_explorer_date ON collections(explorer_id, collected_at DESC, mint)",
+  `CREATE TABLE IF NOT EXISTS allowances (
+    bucket TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL
+  ) STRICT`,
+  "CREATE INDEX IF NOT EXISTS allowance_expiry ON allowances(expires_at)",
+  `CREATE TABLE IF NOT EXISTS provider_jobs (
+    job TEXT PRIMARY KEY, available_at INTEGER NOT NULL
+  ) STRICT`,
+  "CREATE INDEX IF NOT EXISTS provider_expiry ON provider_jobs(available_at)",
+  `CREATE TABLE IF NOT EXISTS policy_acceptance (
+    explorer_id TEXT PRIMARY KEY REFERENCES explorers(id), version TEXT NOT NULL, accepted_at INTEGER NOT NULL
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS daily_metrics (
+    day TEXT NOT NULL, event TEXT NOT NULL, count INTEGER NOT NULL,
+    PRIMARY KEY (day, event)
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS daily_metric_events (
+    day TEXT NOT NULL, event TEXT NOT NULL, explorer_id TEXT NOT NULL REFERENCES explorers(id),
+    PRIMARY KEY (day, event, explorer_id)
+  ) STRICT`,
+  // Schema 2: native clients. Bearer tokens are separate from browser sessions so neither can stand in for the other.
+  `CREATE TABLE IF NOT EXISTS wild_meta (
+    key TEXT PRIMARY KEY, value TEXT NOT NULL
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS mobile_tokens (
+    hash TEXT PRIMARY KEY, explorer_id TEXT NOT NULL REFERENCES explorers(id),
+    created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER
+  ) STRICT`,
+  "CREATE INDEX IF NOT EXISTS mobile_tokens_explorer ON mobile_tokens(explorer_id)",
+  "CREATE INDEX IF NOT EXISTS mobile_tokens_expiry ON mobile_tokens(expires_at)",
+  `CREATE TABLE IF NOT EXISTS encounter_grants (
+    hash TEXT PRIMARY KEY, explorer_id TEXT NOT NULL REFERENCES explorers(id),
+    habitat TEXT NOT NULL, mint TEXT NOT NULL, issued_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL, consumed_at INTEGER
+  ) STRICT`,
+  "CREATE INDEX IF NOT EXISTS encounter_grants_expiry ON encounter_grants(expires_at)",
+];
+
+/** Resolves a store location: libsql/https URLs, file: URLs, a plain path, or ":memory:". */
+function locate(target: string) {
+  if (target === ":memory:") {
+    // An in-memory libsql database is a single connection, which cannot model concurrent instances.
+    // Tests get a private temporary file instead, removed on close.
+    const folder = join(tmpdir(), `wild-memory-${random()}`);
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    return { url: pathToFileURL(join(folder, "wild.db")).href, local: true, cleanup: folder };
   }
-  const db = new DatabaseSync(path);
-  const dailyLimit = configuredLimit(process.env.WILD_PROVIDER_DAILY_LIMIT, 320);
-  const minuteLimit = configuredLimit(process.env.WILD_PROVIDER_MINUTE_LIMIT, 12);
+  if (/^(libsql|https?|wss?):/.test(target)) return { url: target, local: false, cleanup: null };
+  const path = target.startsWith("file://") ? fileURLToPath(target) : target.startsWith("file:") ? target.slice(5) : target;
+  const absolute = isAbsolute(path) ? path : resolve(/* turbopackIgnore: true */ process.cwd(), path);
+  mkdirSync(dirname(absolute), { recursive: true, mode: 0o700 });
+  return { url: pathToFileURL(absolute).href, local: true, cleanup: null };
+}
+
+async function migrate(db: Client, local: boolean) {
+  const tables = new Set((await all<{ name: string }>(db,
+    "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_litestream%' AND name NOT LIKE 'libsql_%'"))
+    .map(({ name }) => name));
+  let pragmaVersion = 0;
+  let application = 0;
+  if (local) {
+    pragmaVersion = Number((await one<{ user_version: number }>(db, "PRAGMA user_version"))?.user_version ?? 0);
+    application = Number((await one<{ application_id: number }>(db, "PRAGMA application_id"))?.application_id ?? 0);
+  }
+  const metaVersion = tables.has("wild_meta")
+    ? Number((await one<{ value: string }>(db, "SELECT value FROM wild_meta WHERE key = 'schema_version'"))?.value ?? 0) : 0;
+  const version = Math.max(pragmaVersion, metaVersion, tables.has("explorers") ? 1 : 0);
+  if (version > SCHEMA_VERSION || (application && application !== DATABASE_APPLICATION_ID)) {
+    throw new Error("This SQLite database is not compatible with this release of WILD.");
+  }
+  if (tables.size && !tables.has("explorers") && !tables.has("wild_meta")) {
+    throw new Error("WILD will not initialize an unrelated database.");
+  }
+  if (local) {
+    for (const pragma of ["PRAGMA journal_mode = WAL", "PRAGMA synchronous = FULL"]) await db.execute(pragma).catch(() => undefined);
+  }
+  if (version >= SCHEMA_VERSION && metaVersion === SCHEMA_VERSION) return;
+  // Additive and idempotent: every statement is CREATE ... IF NOT EXISTS, applied atomically.
+  await db.batch([
+    ...SCHEMA,
+    { sql: "INSERT INTO wild_meta VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", args: [String(SCHEMA_VERSION)] },
+    { sql: "INSERT INTO wild_meta VALUES ('application_id', ?) ON CONFLICT(key) DO NOTHING", args: [String(DATABASE_APPLICATION_ID)] },
+  ], "write");
+  if (local) {
+    await db.execute(`PRAGMA application_id = ${DATABASE_APPLICATION_ID}`);
+    await db.execute(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+  }
+}
+
+export async function openStore(target: string, authToken?: string) {
+  const location = locate(target);
+  const db = createClient({ url: location.url, authToken, concurrency: 8 });
+  const dailyLimit = configuredLimit(process.env.WILD_PROVIDER_DAILY_LIMIT, 320, PROVIDER_CEILING.day);
+  const minuteLimit = configuredLimit(process.env.WILD_PROVIDER_MINUTE_LIMIT, 12, PROVIDER_CEILING.minute);
   try {
-    db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
-    const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
-    const application = Number(db.prepare("PRAGMA application_id").get()?.application_id);
-    if (version > SCHEMA_VERSION || (application && application !== DATABASE_APPLICATION_ID)) {
-      throw new Error("This SQLite database is not compatible with this release of WILD.");
-    }
-    if (application === 0 && db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").get() &&
-        !db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'explorers'").get()) {
-      throw new Error("WILD will not initialize an unrelated database.");
-    }
-    db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
-    if (version < SCHEMA_VERSION) transaction(() => db.exec(`
-    CREATE TABLE IF NOT EXISTS explorers (
-      id TEXT PRIMARY KEY, handle TEXT UNIQUE, password TEXT,
-      invite TEXT NOT NULL UNIQUE, invited_by TEXT REFERENCES explorers(id)
-    ) STRICT;
-    CREATE INDEX IF NOT EXISTS explorers_lineage ON explorers(invited_by);
-    CREATE TABLE IF NOT EXISTS sessions (
-      hash TEXT PRIMARY KEY, explorer_id TEXT NOT NULL REFERENCES explorers(id), expires_at INTEGER NOT NULL
-    ) STRICT;
-    CREATE INDEX IF NOT EXISTS sessions_explorer ON sessions(explorer_id);
-    CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
-    CREATE TABLE IF NOT EXISTS registry (
-      mint TEXT PRIMARY KEY, pool TEXT NOT NULL, data TEXT NOT NULL, registered_at INTEGER NOT NULL,
-      current_observation TEXT, current_at INTEGER, historical TEXT, historical_at INTEGER
-    ) STRICT;
-    CREATE INDEX IF NOT EXISTS directory_order ON registry(registered_at DESC, mint);
-    CREATE TABLE IF NOT EXISTS surveys (
-      habitat TEXT PRIMARY KEY, observed_at INTEGER NOT NULL, signals TEXT NOT NULL
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS observations (
-      mint TEXT NOT NULL REFERENCES registry(mint), observed_at INTEGER NOT NULL, data TEXT NOT NULL,
-      PRIMARY KEY (mint, observed_at)
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS discoveries (
-      mint TEXT NOT NULL REFERENCES registry(mint), explorer_id TEXT NOT NULL REFERENCES explorers(id),
-      habitat TEXT NOT NULL, discovered_at INTEGER NOT NULL, PRIMARY KEY (mint, explorer_id)
-    ) STRICT;
-    CREATE INDEX IF NOT EXISTS explorer_discoveries ON discoveries(explorer_id);
-    CREATE INDEX IF NOT EXISTS discovery_history ON discoveries(mint, discovered_at DESC);
-    CREATE TABLE IF NOT EXISTS first_discoveries (
-      mint TEXT PRIMARY KEY, explorer_id TEXT NOT NULL, FOREIGN KEY (mint, explorer_id) REFERENCES discoveries(mint, explorer_id)
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS collections (
-      explorer_id TEXT NOT NULL, mint TEXT NOT NULL, collected_at INTEGER NOT NULL,
-      PRIMARY KEY (explorer_id, mint), FOREIGN KEY (mint, explorer_id) REFERENCES discoveries(mint, explorer_id)
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS daily_expeditions (
-      day TEXT PRIMARY KEY, habitat TEXT NOT NULL, surveyed_at TEXT NOT NULL, signals TEXT NOT NULL
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS daily_captures (
-      day TEXT NOT NULL REFERENCES daily_expeditions(day), explorer_id TEXT NOT NULL,
-      mint TEXT NOT NULL, PRIMARY KEY (day, explorer_id, mint),
-      FOREIGN KEY (explorer_id, mint) REFERENCES collections(explorer_id, mint)
-    ) STRICT;
-    CREATE INDEX IF NOT EXISTS daily_captures_explorer ON daily_captures(explorer_id, day);
-    CREATE TABLE IF NOT EXISTS habitat_captures (
-      explorer_id TEXT NOT NULL, mint TEXT NOT NULL, habitat TEXT NOT NULL,
-      PRIMARY KEY (explorer_id, mint, habitat),
-      FOREIGN KEY (explorer_id, mint) REFERENCES collections(explorer_id, mint)
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS weekly_routes (
-      week TEXT PRIMARY KEY, starts_at INTEGER NOT NULL, targets TEXT NOT NULL
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS weekly_captures (
-      week TEXT NOT NULL REFERENCES weekly_routes(week), explorer_id TEXT NOT NULL,
-      mint TEXT NOT NULL, PRIMARY KEY (week, explorer_id, mint),
-      FOREIGN KEY (explorer_id, mint) REFERENCES collections(explorer_id, mint)
-    ) STRICT;
-    CREATE INDEX IF NOT EXISTS weekly_captures_explorer ON weekly_captures(explorer_id, week);
-    CREATE TABLE IF NOT EXISTS sanctuaries (
-      explorer_id TEXT PRIMARY KEY REFERENCES explorers(id), habitat TEXT NOT NULL,
-      published INTEGER NOT NULL DEFAULT 0
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS sanctuary_residents (
-      explorer_id TEXT NOT NULL REFERENCES sanctuaries(explorer_id), mint TEXT NOT NULL,
-      slot INTEGER NOT NULL CHECK (slot >= 0 AND slot < ${SANCTUARY_LIMIT}),
-      PRIMARY KEY (explorer_id, mint), UNIQUE (explorer_id, slot),
-      FOREIGN KEY (explorer_id, mint) REFERENCES collections(explorer_id, mint)
-    ) STRICT;
-    CREATE INDEX IF NOT EXISTS collections_explorer_date ON collections(explorer_id, collected_at DESC, mint);
-    CREATE TABLE IF NOT EXISTS allowances (
-      bucket TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL
-    ) STRICT;
-    CREATE INDEX IF NOT EXISTS allowance_expiry ON allowances(expires_at);
-    CREATE TABLE IF NOT EXISTS provider_jobs (
-      job TEXT PRIMARY KEY, available_at INTEGER NOT NULL
-    ) STRICT;
-    CREATE INDEX IF NOT EXISTS provider_expiry ON provider_jobs(available_at);
-    CREATE TABLE IF NOT EXISTS policy_acceptance (
-      explorer_id TEXT PRIMARY KEY REFERENCES explorers(id), version TEXT NOT NULL, accepted_at INTEGER NOT NULL
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS daily_metrics (
-      day TEXT NOT NULL, event TEXT NOT NULL, count INTEGER NOT NULL,
-      PRIMARY KEY (day, event)
-    ) STRICT;
-    CREATE TABLE IF NOT EXISTS daily_metric_events (
-      day TEXT NOT NULL, event TEXT NOT NULL, explorer_id TEXT NOT NULL REFERENCES explorers(id),
-      PRIMARY KEY (day, event, explorer_id)
-    ) STRICT;
-    PRAGMA application_id = ${DATABASE_APPLICATION_ID};
-    PRAGMA user_version = ${SCHEMA_VERSION};
-    `));
+    if (location.local) await db.execute("PRAGMA foreign_keys = ON");
+    await migrate(db, location.local);
   } catch (error) {
     db.close();
+    if (location.cleanup) removeQuietly(location.cleanup);
     throw error;
   }
 
-  let lastAllowanceCleanup = -Infinity;
-  function transaction<T>(run: () => T): T {
-    db.exec("BEGIN IMMEDIATE");
+  // One write transaction at a time per process (a single libsql connection cannot interleave them);
+  // correctness across processes and instances comes from the database's own write lock.
+  let queue: Promise<unknown> = Promise.resolve();
+  async function transaction<T>(work: (tx: Exec) => Promise<T>): Promise<T> {
+    const previous = queue;
+    let release!: () => void;
+    queue = new Promise<void>((done) => { release = done; });
+    await previous.catch(() => undefined);
     try {
-      const result = run();
-      db.exec("COMMIT");
-      return result;
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
+      for (let attempt = 0; ; attempt++) {
+        let tx: Awaited<ReturnType<Client["transaction"]>> | undefined;
+        try {
+          tx = await db.transaction("write");
+          const result = await work(tx);
+          await tx.commit();
+          return result;
+        } catch (error) {
+          await tx?.rollback().catch(() => undefined);
+          if (busy(error) && attempt < 60) {
+            await sleep(15 + Math.random() * 25 + attempt * 5);
+            continue;
+          }
+          throw error;
+        } finally {
+          tx?.close();
+        }
+      }
+    } finally {
+      release();
     }
   }
 
-  function takeBucket(bucket: string, limit: number, window: number, now: number) {
-    const result = db.prepare(`
+  let lastAllowanceCleanup = -Infinity;
+
+  async function takeBucket(x: Exec, bucket: string, limit: number, window: number, now: number) {
+    const changes = await run(x, `
       INSERT INTO allowances (bucket, count, expires_at) VALUES (?, 1, ?)
       ON CONFLICT(bucket) DO UPDATE SET
         count = CASE WHEN expires_at <= ? THEN 1 ELSE count + 1 END,
         expires_at = CASE WHEN expires_at <= ? THEN excluded.expires_at ELSE expires_at END
       WHERE expires_at <= ? OR count < ?
-    `).run(bucket, now + window, now, now, now, limit);
-    return result.changes === 1;
+    `, bucket, now + window, now, now, now, limit);
+    return changes === 1;
   }
 
-  function aggregate(event: Metric, now: number) {
+  async function aggregate(x: Exec, event: Metric, now: number) {
     const day = expeditionDay(now);
-    db.prepare("DELETE FROM daily_metrics WHERE day < ?").run(expeditionDay(now - 90 * DAY));
-    db.prepare(`INSERT INTO daily_metrics VALUES (?, ?, 1)
-      ON CONFLICT(day, event) DO UPDATE SET count = count + 1`).run(day, event);
+    await run(x, "DELETE FROM daily_metrics WHERE day < ?", expeditionDay(now - 90 * DAY));
+    await run(x, `INSERT INTO daily_metrics VALUES (?, ?, 1)
+      ON CONFLICT(day, event) DO UPDATE SET count = count + 1`, day, event);
   }
 
   function recordMetric(id: string, event: Exclude<Metric, "first_captures">, now: number) {
-    return transaction(() => {
+    return transaction(async (tx) => {
       const day = expeditionDay(now);
-      db.prepare("DELETE FROM daily_metric_events WHERE day < ?").run(expeditionDay(now - DAY));
-      if (event === "returning_explorers" && !db.prepare("SELECT 1 FROM collections WHERE explorer_id = ? AND collected_at < ? LIMIT 1")
-        .get(id, Date.parse(day))) return;
-      if (db.prepare("INSERT OR IGNORE INTO daily_metric_events VALUES (?, ?, ?)").run(day, event, id).changes) aggregate(event, now);
+      await run(tx, "DELETE FROM daily_metric_events WHERE day < ?", expeditionDay(now - DAY));
+      if (event === "returning_explorers" && !await one(tx, "SELECT 1 FROM collections WHERE explorer_id = ? AND collected_at < ? LIMIT 1",
+        id, Date.parse(day))) return;
+      if (await run(tx, "INSERT OR IGNORE INTO daily_metric_events VALUES (?, ?, ?)", day, event, id)) await aggregate(tx, event, now);
     });
   }
 
-  function updateObservation(mint: string, observation: HabitatObservation, now: number) {
-    db.prepare("UPDATE registry SET current_observation = ?, current_at = ? WHERE mint = ? AND (current_at IS NULL OR current_at < ?)")
-      .run(JSON.stringify(observation), now, mint, now);
-    db.prepare("INSERT OR IGNORE INTO observations VALUES (?, ?, ?)").run(mint, now, JSON.stringify(observation));
-    db.prepare(`
+  async function updateObservation(x: Exec, mint: string, observation: HabitatObservation, now: number) {
+    await run(x, "UPDATE registry SET current_observation = ?, current_at = ? WHERE mint = ? AND (current_at IS NULL OR current_at < ?)",
+      JSON.stringify(observation), now, mint, now);
+    await run(x, "INSERT OR IGNORE INTO observations VALUES (?, ?, ?)", mint, now, JSON.stringify(observation));
+    await run(x, `
       DELETE FROM observations WHERE mint = ? AND observed_at < (
         SELECT observed_at FROM observations WHERE mint = ? ORDER BY observed_at DESC LIMIT 1 OFFSET 95
       )
-    `).run(mint, mint);
+    `, mint, mint);
   }
 
-  function survey(habitat: Habitat, now: number): Survey {
-    const snapshot = db.prepare("SELECT observed_at, signals FROM surveys WHERE habitat = ?").get(habitat) as SurveyRow | undefined;
+  async function survey(habitat: Habitat, now: number, x: Exec = db): Promise<Survey> {
+    const snapshot = await one<SurveyRow>(x, "SELECT observed_at, signals FROM surveys WHERE habitat = ?", habitat);
     if (!snapshot || now - snapshot.observed_at >= SURVEY_MAX_AGE) return { habitat, observedAt: null, status: "unavailable", signals: [] };
     return {
       habitat, observedAt: iso(snapshot.observed_at),
@@ -243,90 +360,103 @@ export function openStore(path: string) {
     };
   }
 
-  function actor(token: string | undefined, now: number): Actor | undefined {
-    if (!token || !/^[A-Za-z0-9_-]{32}$/.test(token)) return undefined;
-    return db.prepare(`
-      SELECT explorers.id, explorers.handle, explorers.invite FROM sessions JOIN explorers ON explorers.id = sessions.explorer_id
-      WHERE sessions.hash = ? AND sessions.expires_at > ?
-    `).get(digest(token), now) as Actor | undefined;
+  /** The newest survey for a habitat however old it is, so the field can say when it was last seen. */
+  async function lastSurvey(habitat: Habitat, x: Exec = db) {
+    const snapshot = await one<SurveyRow>(x, "SELECT observed_at, signals FROM surveys WHERE habitat = ?", habitat);
+    return snapshot ? { observedAt: iso(snapshot.observed_at), signals: JSON.parse(snapshot.signals) as Signal[] } : null;
   }
 
-  function session(id: string, now: number) {
+  async function actor(token: string | undefined, now: number, x: Exec = db): Promise<Actor | undefined> {
+    if (!token || !tokenPattern.test(token)) return undefined;
+    return one<Actor>(x, `
+      SELECT explorers.id, explorers.handle, explorers.invite FROM sessions JOIN explorers ON explorers.id = sessions.explorer_id
+      WHERE sessions.hash = ? AND sessions.expires_at > ?
+    `, digest(token), now);
+  }
+
+  async function mobileActor(token: string | undefined, now: number, x: Exec = db): Promise<Actor | undefined> {
+    if (!token || !tokenPattern.test(token)) return undefined;
+    return one<Actor>(x, `
+      SELECT explorers.id, explorers.handle, explorers.invite FROM mobile_tokens t JOIN explorers ON explorers.id = t.explorer_id
+      WHERE t.hash = ? AND t.expires_at > ? AND t.revoked_at IS NULL
+    `, digest(token), now);
+  }
+
+  async function session(x: Exec, id: string, now: number) {
     const token = random();
-    db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now);
-    db.prepare("INSERT INTO sessions VALUES (?, ?, ?)").run(digest(token), id, now + SESSION_SECONDS * 1000);
+    await run(x, "DELETE FROM sessions WHERE expires_at <= ?", now);
+    await run(x, "INSERT INTO sessions VALUES (?, ?, ?)", digest(token), id, now + SESSION_SECONDS * 1000);
     return token;
   }
 
-  function invitation(code: string | undefined): string | null {
-    if (!code || !/^[A-Za-z0-9_-]{32}$/.test(code)) return null;
-    return (db.prepare("SELECT id FROM explorers WHERE invite = ? AND handle IS NOT NULL").get(code)?.id as string | undefined) ?? null;
+  async function invitation(x: Exec, code: string | undefined): Promise<string | null> {
+    if (!code || !tokenPattern.test(code)) return null;
+    return (await one<{ id: string }>(x, "SELECT id FROM explorers WHERE invite = ? AND handle IS NOT NULL", code))?.id ?? null;
   }
 
-  function guest(from: string | undefined): Actor {
+  async function guest(x: Exec, from: string | undefined): Promise<Actor> {
     const explorer = { id: random(), handle: null, invite: random() };
-    db.prepare("INSERT INTO explorers (id, invite, invited_by) VALUES (?, ?, ?)").run(explorer.id, explorer.invite, invitation(from));
+    await run(x, "INSERT INTO explorers (id, invite, invited_by) VALUES (?, ?, ?)", explorer.id, explorer.invite, await invitation(x, from));
     return explorer;
   }
 
-  function species(mint: string) {
-    const row = db.prepare("SELECT data, registered_at, current_observation AS observation FROM registry WHERE mint = ?")
-      .get(mint) as RegistryRow | undefined;
+  async function species(mint: string, x: Exec = db) {
+    const row = await one<RegistryRow>(x, "SELECT data, registered_at, current_observation AS observation FROM registry WHERE mint = ?", mint);
     return row ? specimen(row) : undefined;
   }
 
   const discoverySelect = `SELECT d.mint, e.handle, d.habitat, d.discovered_at, f.explorer_id = d.explorer_id AS first
     FROM discoveries d JOIN explorers e ON e.id = d.explorer_id JOIN first_discoveries f ON f.mint = d.mint`;
 
-  function first(mint: string) {
-    const row = db.prepare(`${discoverySelect} WHERE d.mint = ? AND f.explorer_id = d.explorer_id`).get(mint) as DiscoveryRow | undefined;
+  async function first(mint: string, x: Exec = db) {
+    const row = await one<DiscoveryRow>(x, `${discoverySelect} WHERE d.mint = ? AND f.explorer_id = d.explorer_id`, mint);
     return row ? discovery(row) : null;
   }
 
-  function finding(id: string, mint: string): Finding {
-    const detail = species(mint);
-    const firstDiscovery = first(mint);
-    const row = db.prepare(`${discoverySelect} WHERE d.mint = ? AND d.explorer_id = ?`).get(mint, id) as DiscoveryRow | undefined;
+  async function finding(x: Exec, id: string, mint: string): Promise<Finding> {
+    const detail = await species(mint, x);
+    const firstDiscovery = await first(mint, x);
+    const row = await one<DiscoveryRow>(x, `${discoverySelect} WHERE d.mint = ? AND d.explorer_id = ?`, mint, id);
     if (!detail || !row || !firstDiscovery) throw new StoreError("undiscovered");
-    const collected = Boolean(db.prepare("SELECT 1 FROM collections WHERE explorer_id = ? AND mint = ?").get(id, mint));
+    const collected = Boolean(await one(x, "SELECT 1 FROM collections WHERE explorer_id = ? AND mint = ?", id, mint));
     return { detail, discovery: discovery(row), first: firstDiscovery, collected };
   }
 
-  function collection(id: string, limit = 48, offset = 0, search = ""): CollectionItem[] {
+  async function collection(id: string, limit = 48, offset = 0, search = "", x: Exec = db): Promise<CollectionItem[]> {
     const term = search.toLowerCase();
-    const rows = db.prepare(`
+    const rows = await all<CollectionRow>(x, `
       SELECT s.data, s.registered_at, s.current_observation AS observation, c.collected_at, f.explorer_id = c.explorer_id AS first
       FROM collections c JOIN registry s ON s.mint = c.mint JOIN first_discoveries f ON f.mint = c.mint
       WHERE c.explorer_id = ? AND (? = '' OR s.mint = ? OR instr(lower(json_extract(s.data, '$.name')), ?) > 0 OR instr(lower(json_extract(s.data, '$.symbol')), ?) > 0)
       ORDER BY c.collected_at DESC, c.mint LIMIT ? OFFSET ?
-    `).all(id, term, search, term, term, limit, offset) as CollectionRow[];
+    `, id, term, search, term, term, limit, offset);
     return rows.map((row) => ({ detail: specimen(row), collectedAt: iso(row.collected_at), first: Boolean(row.first) }));
   }
 
-  function daily(now: number): DailyExpedition | null {
-    const row = db.prepare("SELECT * FROM daily_expeditions WHERE day = ?").get(expeditionDay(now)) as DailyRow | undefined;
+  async function daily(now: number, x: Exec = db): Promise<DailyExpedition | null> {
+    const row = await one<DailyRow>(x, "SELECT * FROM daily_expeditions WHERE day = ?", expeditionDay(now));
     return row ? { day: row.day, habitat: row.habitat, surveyedAt: row.surveyed_at, signals: JSON.parse(row.signals) as Signal[] } : null;
   }
 
-  function weekly(now: number): WeeklyRoute | null {
-    const row = db.prepare("SELECT week, targets FROM weekly_routes WHERE week = ?").get(weekKey(now));
-    return row ? { week: row.week as string, targets: JSON.parse(row.targets as string) as WeeklyTarget[] } : null;
+  async function weekly(now: number, x: Exec = db): Promise<WeeklyRoute | null> {
+    const row = await one<{ week: string; targets: string }>(x, "SELECT week, targets FROM weekly_routes WHERE week = ?", weekKey(now));
+    return row ? { week: row.week, targets: JSON.parse(row.targets) as WeeklyTarget[] } : null;
   }
 
-  function ensureWeekly(now: number) {
-    const existing = weekly(now);
+  async function ensureWeekly(now: number) {
+    const existing = await weekly(now);
     if (existing) return existing;
     const week = weekKey(now);
     const starts = weekStart(now);
-    const candidates = HABITAT_IDS.map((habitat) => {
-      const row = db.prepare("SELECT observed_at, signals FROM surveys WHERE habitat = ? AND observed_at BETWEEN ? AND ?")
-        .get(habitat, starts, now) as SurveyRow | undefined;
+    const candidates = await Promise.all(HABITAT_IDS.map(async (habitat) => {
+      const row = await one<SurveyRow>(db, "SELECT observed_at, signals FROM surveys WHERE habitat = ? AND observed_at BETWEEN ? AND ?",
+        habitat, starts, now);
       if (!row) return [];
       return (JSON.parse(row.signals) as Signal[])
         .map((signal) => ({ habitat, surveyedAt: iso(row.observed_at), signal, key: digest(`${week}:${habitat}:${signal.mint}`) }))
         .sort((a, b) => a.key.localeCompare(b.key))
         .map(({ habitat: water, surveyedAt, signal }) => ({ habitat: water, surveyedAt, signal }));
-    });
+    }));
     // A mint anchors at most one leg. Backtrack if two waters share their only viable specimen.
     function assemble(index: number, used: Set<string>): WeeklyTarget[] | null {
       if (index === HABITAT_IDS.length) return [];
@@ -342,20 +472,21 @@ export function openStore(path: string) {
     if (candidates.some((list) => !list.length)) return null;
     const targets = assemble(0, new Set());
     if (!targets) return null;
-    db.prepare("INSERT OR IGNORE INTO weekly_routes VALUES (?, ?, ?)").run(week, starts, JSON.stringify(targets));
+    // INSERT OR IGNORE: concurrent instances race to pin the same route; the first one wins and everyone reads it back.
+    await transaction((tx) => run(tx, "INSERT OR IGNORE INTO weekly_routes VALUES (?, ?, ?)", week, starts, JSON.stringify(targets)));
     return weekly(now);
   }
 
-  function sanctuary(id: string): Sanctuary {
-    const row = db.prepare("SELECT habitat, published FROM sanctuaries WHERE explorer_id = ?").get(id);
-    const residents = db.prepare(`SELECT r.data, r.registered_at, r.current_observation AS observation
-      FROM sanctuary_residents s JOIN registry r ON r.mint = s.mint WHERE s.explorer_id = ? ORDER BY s.slot`).all(id) as RegistryRow[];
-    return { habitat: row?.habitat as Habitat ?? "reef", published: Boolean(row?.published), residents: residents.map(specimen) };
+  async function sanctuary(id: string, x: Exec = db): Promise<Sanctuary> {
+    const row = await one<{ habitat: Habitat; published: number }>(x, "SELECT habitat, published FROM sanctuaries WHERE explorer_id = ?", id);
+    const residents = await all<RegistryRow>(x, `SELECT r.data, r.registered_at, r.current_observation AS observation
+      FROM sanctuary_residents s JOIN registry r ON r.mint = s.mint WHERE s.explorer_id = ? ORDER BY s.slot`, id);
+    return { habitat: row?.habitat ?? "reef", published: Boolean(row?.published), residents: residents.map(specimen) };
   }
 
-  function leaders(now: number, period: "global" | "weekly"): BoardEntry[] {
+  async function leaders(now: number, period: "global" | "weekly"): Promise<BoardEntry[]> {
     const start = period === "weekly" ? weekStart(now) : 0;
-    return db.prepare(`
+    return all<BoardEntry>(db, `
       WITH first_waters AS (
         SELECT c.explorer_id, d.habitat, MIN(c.collected_at) AS first_at
         FROM collections c JOIN discoveries d ON d.mint = c.mint AND d.explorer_id = c.explorer_id
@@ -382,24 +513,24 @@ export function openStore(path: string) {
       )
       SELECT handle, finds, firsts, habitats, routes, score, RANK() OVER (ORDER BY score DESC) AS place
       FROM scores WHERE score > 0 ORDER BY score DESC, handle LIMIT 50
-    `).all(start, now, start, now, start, now) as BoardEntry[];
+    `, start, now, start, now, start, now);
   }
 
-  function collectionWatch(id: string, now: number): CollectionWatch {
+  async function collectionWatch(id: string, now: number): Promise<CollectionWatch> {
     const totals = { fresh: 0, cached: 0, unavailable: 0 };
-    const rows = db.prepare(`
+    const rows = await all<{ status: keyof typeof totals; count: number }>(db, `
       SELECT CASE WHEN r.current_at BETWEEN ? AND ? THEN 'fresh'
                   WHEN r.current_at BETWEEN ? AND ? THEN 'cached' ELSE 'unavailable' END AS status, count(*) AS count
       FROM collections c JOIN registry r ON r.mint = c.mint WHERE c.explorer_id = ? GROUP BY status
-    `).all(now - FRESH_FOR + 1, now, now - DAY + 1, now, id) as { status: keyof typeof totals; count: number }[];
+    `, now - FRESH_FOR + 1, now, now - DAY + 1, now, id);
     for (const row of rows) totals[row.status] = row.count;
-    const candidates = db.prepare(`
+    const candidates = await all<{ mint: string; name: string; current: string; earlier: string | null }>(db, `
       SELECT r.mint, json_extract(r.data, '$.name') AS name, r.current_observation AS current,
         (SELECT o.data FROM observations o WHERE o.mint = r.mint AND o.observed_at <= r.current_at - ?
          AND o.observed_at >= r.current_at - ? ORDER BY o.observed_at DESC LIMIT 1) AS earlier
       FROM collections c JOIN registry r ON r.mint = c.mint
       WHERE c.explorer_id = ? AND r.current_at > ? AND r.current_at <= ? ORDER BY r.current_at DESC LIMIT 100
-    `).all(FRESH_FOR, WEEK, id, now - DAY, now) as { mint: string; name: string; current: string; earlier: string | null }[];
+    `, FRESH_FOR, WEEK, id, now - DAY, now);
     const changes: CollectionWatch["changes"] = [];
     for (const entry of candidates) {
       if (!entry.earlier) continue;
@@ -414,9 +545,9 @@ export function openStore(path: string) {
     return { totals, changes, status: totals.fresh ? "fresh" : totals.cached ? "cached" : "unavailable" };
   }
 
-  function progress(id: string | undefined, now: number): Progress {
-    const today = daily(now);
-    const route = weekly(now);
+  async function progress(id: string | undefined, now: number, x: Exec = db): Promise<Progress> {
+    const today = await daily(now, x);
+    const route = await weekly(now, x);
     const habitats: Progress["habitats"] = { shoals: 0, reef: 0, storm: 0, deep: 0 };
     const summary: Progress = {
       total: 0, firsts: 0, expeditions: 0, habitats,
@@ -424,291 +555,397 @@ export function openStore(path: string) {
       daily: { day: expeditionDay(now), habitat: expeditionHabitat(now), goal: today?.signals.length ?? 0, seen: [] },
     };
     if (!id) return summary;
-    summary.total = Number(db.prepare("SELECT count(*) AS n FROM collections WHERE explorer_id = ?").get(id)?.n ?? 0);
-    summary.firsts = Number(db.prepare("SELECT count(*) AS n FROM first_discoveries WHERE explorer_id = ?").get(id)?.n ?? 0);
-    const counts = db.prepare(`
+    summary.total = await count(x, "SELECT count(*) AS n FROM collections WHERE explorer_id = ?", id);
+    summary.firsts = await count(x, "SELECT count(*) AS n FROM first_discoveries WHERE explorer_id = ?", id);
+    const counts = await all<{ habitat: Habitat; n: number }>(x, `
       SELECT habitat, count(*) as n FROM (
         SELECT d.mint, d.habitat FROM discoveries d JOIN collections c
           ON d.explorer_id = c.explorer_id AND d.mint = c.mint WHERE c.explorer_id = ?
         UNION SELECT mint, habitat FROM habitat_captures WHERE explorer_id = ?
       ) GROUP BY habitat
-    `).all(id, id) as { habitat: Habitat; n: number }[];
+    `, id, id);
     for (const { habitat, n } of counts) habitats[habitat] = n;
-    summary.expeditions = Number(db.prepare(`
+    summary.expeditions = await count(x, `
       SELECT count(*) AS n FROM (
         SELECT e.day FROM daily_captures c JOIN daily_expeditions e ON c.day = e.day
         WHERE c.explorer_id = ? GROUP BY e.day HAVING count(*) = json_array_length(e.signals)
       )
-    `).get(id)?.n ?? 0);
-    summary.daily.seen = (db.prepare("SELECT mint FROM daily_captures WHERE day = ? AND explorer_id = ?")
-      .all(summary.daily.day, id) as { mint: string }[]).map(({ mint }) => mint);
-    summary.weekly.seen = (db.prepare("SELECT mint FROM weekly_captures WHERE week = ? AND explorer_id = ?")
-      .all(summary.weekly.week, id) as { mint: string }[]).map(({ mint }) => mint);
-    summary.weekly.completed = Number(db.prepare(`
+    `, id);
+    summary.daily.seen = (await all<{ mint: string }>(x, "SELECT mint FROM daily_captures WHERE day = ? AND explorer_id = ?",
+      summary.daily.day, id)).map(({ mint }) => mint);
+    summary.weekly.seen = (await all<{ mint: string }>(x, "SELECT mint FROM weekly_captures WHERE week = ? AND explorer_id = ?",
+      summary.weekly.week, id)).map(({ mint }) => mint);
+    summary.weekly.completed = await count(x, `
       SELECT count(*) AS n FROM (
         SELECT c.week FROM weekly_captures c JOIN weekly_routes w ON w.week = c.week
         WHERE c.explorer_id = ? GROUP BY c.week HAVING count(*) = json_array_length(w.targets)
       )
-    `).get(id)?.n ?? 0);
+    `, id);
     return summary;
   }
 
-  function recordDiscovery(token: string | undefined, habitat: Habitat, mint: string, invite: string | undefined, now: number, capture: boolean) {
-    const expedition = capture ? daily(now) : null;
-    const dailyTarget = expedition?.habitat === habitat && expedition.signals.some((signal) => signal.mint === mint);
-    const route = capture ? weekly(now) : null;
-    const weeklyTarget = route?.targets.some((target) => target.habitat === habitat && target.signal.mint === mint);
-    if (!dailyTarget && !weeklyTarget && !survey(habitat, now).signals.some((signal) => signal.mint === mint)) throw new StoreError("unavailable");
-    const existing = actor(token, now);
-    const explorer = existing ?? guest(invite);
-    if (existing && !existing.handle && !db.prepare("SELECT 1 FROM discoveries WHERE explorer_id = ?").get(existing.id)) {
-      const inviter = invitation(invite);
-      if (inviter && inviter !== existing.id) db.prepare("UPDATE explorers SET invited_by = ? WHERE id = ? AND invited_by IS NULL").run(inviter, existing.id);
+  /** Whether a habitat currently offers this mint: its survey, today's pinned expedition or this week's route. */
+  async function offered(x: Exec, habitat: Habitat, mint: string, now: number, capture: boolean) {
+    const expedition = capture ? await daily(now, x) : null;
+    const dailyTarget = Boolean(expedition?.habitat === habitat && expedition.signals.some((signal) => signal.mint === mint));
+    const route = capture ? await weekly(now, x) : null;
+    const weeklyTarget = Boolean(route?.targets.some((target) => target.habitat === habitat && target.signal.mint === mint));
+    const surveyed = (await survey(habitat, now, x)).signals.some((signal) => signal.mint === mint);
+    return { expedition, route, dailyTarget, weeklyTarget, available: dailyTarget || weeklyTarget || surveyed };
+  }
+
+  async function recordDiscovery(x: Exec, existing: Actor | undefined, habitat: Habitat, mint: string, invite: string | undefined,
+    now: number, capture: boolean, issueSession: boolean) {
+    const { expedition, route, dailyTarget, weeklyTarget, available } = await offered(x, habitat, mint, now, capture);
+    if (!available) throw new StoreError("unavailable");
+    const explorer = existing ?? await guest(x, invite);
+    if (existing && !existing.handle && !await one(x, "SELECT 1 FROM discoveries WHERE explorer_id = ?", existing.id)) {
+      const inviter = await invitation(x, invite);
+      if (inviter && inviter !== existing.id) await run(x, "UPDATE explorers SET invited_by = ? WHERE id = ? AND invited_by IS NULL", inviter, existing.id);
     }
-    const recorded = db.prepare("INSERT OR IGNORE INTO discoveries VALUES (?, ?, ?, ?)").run(mint, explorer.id, habitat, now);
-    db.prepare("INSERT OR IGNORE INTO first_discoveries VALUES (?, ?)").run(mint, explorer.id);
+    // Every award below is an INSERT OR IGNORE against a primary key, so concurrent captures cannot double-count.
+    const recorded = await run(x, "INSERT OR IGNORE INTO discoveries VALUES (?, ?, ?, ?)", mint, explorer.id, habitat, now);
+    await run(x, "INSERT OR IGNORE INTO first_discoveries VALUES (?, ?)", mint, explorer.id);
     let newCollection = false;
     if (capture) {
-      newCollection = db.prepare("INSERT OR IGNORE INTO collections VALUES (?, ?, ?)").run(explorer.id, mint, now).changes === 1;
-      db.prepare("INSERT OR IGNORE INTO habitat_captures VALUES (?, ?, ?)").run(explorer.id, mint, habitat);
-      if (dailyTarget && expedition) db.prepare("INSERT OR IGNORE INTO daily_captures VALUES (?, ?, ?)").run(expedition.day, explorer.id, mint);
-      if (weeklyTarget && route) db.prepare("INSERT OR IGNORE INTO weekly_captures VALUES (?, ?, ?)").run(route.week, explorer.id, mint);
+      newCollection = await run(x, "INSERT OR IGNORE INTO collections VALUES (?, ?, ?)", explorer.id, mint, now) === 1;
+      await run(x, "INSERT OR IGNORE INTO habitat_captures VALUES (?, ?, ?)", explorer.id, mint, habitat);
+      if (dailyTarget && expedition) await run(x, "INSERT OR IGNORE INTO daily_captures VALUES (?, ?, ?)", expedition.day, explorer.id, mint);
+      if (weeklyTarget && route) await run(x, "INSERT OR IGNORE INTO weekly_captures VALUES (?, ?, ?)", route.week, explorer.id, mint);
     }
     return {
-      finding: { ...finding(explorer.id, mint), newDiscovery: recorded.changes === 1 },
-      token: existing ? undefined : session(explorer.id, now), id: explorer.id, newCollection,
+      finding: { ...await finding(x, explorer.id, mint), newDiscovery: recorded === 1 },
+      token: existing || !issueSession ? undefined : await session(x, explorer.id, now), id: explorer.id, newCollection,
     };
   }
 
+  async function caught(x: Exec, result: Awaited<ReturnType<typeof recordDiscovery>>, now: number, measure: boolean) {
+    const finding: Catch = { ...result.finding, newCollection: result.newCollection, progress: await progress(result.id, now, x) };
+    if (measure && finding.newCollection && finding.progress.total === 1) await aggregate(x, "first_captures", now);
+    return finding;
+  }
+
   return {
-    close: () => db.close(),
-    ready() {
-      const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
-      if (version !== SCHEMA_VERSION || !db.prepare("SELECT EXISTS (SELECT 1 FROM registry)").get()) throw new Error("WILD storage is unavailable.");
+    close() {
+      db.close();
+      if (location.cleanup) removeQuietly(location.cleanup);
+    },
+    async ready() {
+      const version = Number((await one<{ value: string }>(db, "SELECT value FROM wild_meta WHERE key = 'schema_version'"))?.value ?? 0);
+      if (version !== SCHEMA_VERSION) throw new Error("WILD storage is unavailable.");
       return version;
     },
+    /** True once any habitat has ever been surveyed, i.e. the world is not empty. */
+    async hasRegistry() {
+      return Boolean(await one(db, "SELECT 1 FROM registry LIMIT 1"));
+    },
     recordMetric,
-    metrics(now: number) {
-      const budget = db.prepare("SELECT bucket, count, expires_at AS resetsAt FROM allowances WHERE bucket IN ('provider:minute', 'provider:day') AND expires_at > ?").all(now);
-      const cooldown = db.prepare("SELECT available_at AS until FROM provider_jobs WHERE job = 'cooldown' AND available_at > ?").get(now);
+    async metrics(now: number) {
+      const budget = await all(db, "SELECT bucket, count, expires_at AS resetsAt FROM allowances WHERE bucket IN ('provider:minute', 'provider:day') AND expires_at > ?", now);
+      const cooldown = await one<{ until: number }>(db, "SELECT available_at AS until FROM provider_jobs WHERE job = 'cooldown' AND available_at > ?", now);
       return { budget, limits: { minute: minuteLimit, day: dailyLimit }, cooldown: cooldown?.until ?? null,
-        surveys: HABITAT_IDS.map((id) => { const { status, observedAt } = survey(id, now); return { habitat: id, status, observedAt }; }),
-        events: db.prepare("SELECT day, event, count FROM daily_metrics WHERE day >= ? ORDER BY day DESC, event").all(expeditionDay(now - 30 * DAY)) };
+        surveys: await Promise.all(HABITAT_IDS.map(async (id) => { const { status, observedAt } = await survey(id, now); return { habitat: id, status, observedAt }; })),
+        events: await all(db, "SELECT day, event, count FROM daily_metrics WHERE day >= ? ORDER BY day DESC, event", expeditionDay(now - 30 * DAY)) };
     },
-    hasCollection(id: string) {
-      return Boolean(db.prepare("SELECT 1 FROM collections WHERE explorer_id = ? LIMIT 1").get(id));
+    async hasCollection(id: string) {
+      return Boolean(await one(db, "SELECT 1 FROM collections WHERE explorer_id = ? LIMIT 1", id));
     },
-    survey,
-    daily,
-    weekly,
+    survey: (habitat: Habitat, now: number) => survey(habitat, now),
+    lastSurvey: (habitat: Habitat) => lastSurvey(habitat),
+    daily: (now: number) => daily(now),
+    weekly: (now: number) => weekly(now),
     ensureWeekly,
     leaders,
-    sanctuary,
+    sanctuary: (id: string) => sanctuary(id),
     collectionWatch,
-    publicSanctuary(handle: string): Sanctuary | null {
-      const rows = db.prepare(`SELECT s.habitat, r.data, r.registered_at, r.current_observation AS observation
+    async publicSanctuary(handle: string): Promise<Sanctuary | null> {
+      const rows = await all<{ habitat: Habitat } & (RegistryRow | { data: null; registered_at: null; observation: null })>(db,
+        `SELECT s.habitat, r.data, r.registered_at, r.current_observation AS observation
         FROM sanctuaries s JOIN explorers e ON s.explorer_id = e.id
         LEFT JOIN sanctuary_residents f ON f.explorer_id = s.explorer_id LEFT JOIN registry r ON r.mint = f.mint
-        WHERE e.handle = ? AND s.published = 1 ORDER BY f.slot`).all(handle) as
-        ({ habitat: Habitat } & (RegistryRow | { data: null; registered_at: null; observation: null }))[];
+        WHERE e.handle = ? AND s.published = 1 ORDER BY f.slot`, handle);
       if (!rows.length) return null;
-      return { habitat: rows[0].habitat, published: true, residents: rows.flatMap((row) => row.data !== null ? [specimen(row)] : []) };
+      return { habitat: rows[0].habitat, published: true, residents: rows.flatMap((row) => row.data !== null ? [specimen(row as RegistryRow)] : []) };
     },
     saveSanctuary(token: string | undefined, habitat: Habitat, mints: string[], publish: boolean, now: number) {
-      return transaction(() => {
-        const owner = actor(token, now);
+      return transaction(async (tx) => {
+        const owner = await actor(token, now, tx);
         if (!owner) throw new StoreError("session");
-        const found = db.prepare("SELECT 1 FROM collections WHERE explorer_id = ? AND mint = ?");
+        let owned = true;
+        for (const mint of mints) owned &&= Boolean(await one(tx, "SELECT 1 FROM collections WHERE explorer_id = ? AND mint = ?", owner.id, mint));
         if (mints.length > SANCTUARY_LIMIT || mints.length !== new Set(mints).size
-          || (publish && !owner.handle) || mints.some((mint) => !found.get(owner.id, mint))) throw new StoreError("sanctuary");
-        db.prepare(`INSERT INTO sanctuaries VALUES (?, ?, ?)
-          ON CONFLICT(explorer_id) DO UPDATE SET habitat = excluded.habitat, published = excluded.published`)
-          .run(owner.id, habitat, Number(publish));
-        db.prepare("DELETE FROM sanctuary_residents WHERE explorer_id = ?").run(owner.id);
-        const add = db.prepare("INSERT INTO sanctuary_residents VALUES (?, ?, ?)");
-        mints.forEach((mint, slot) => add.run(owner.id, mint, slot));
-        return sanctuary(owner.id);
+          || (publish && !owner.handle) || !owned) throw new StoreError("sanctuary");
+        await run(tx, `INSERT INTO sanctuaries VALUES (?, ?, ?)
+          ON CONFLICT(explorer_id) DO UPDATE SET habitat = excluded.habitat, published = excluded.published`,
+          owner.id, habitat, Number(publish));
+        await run(tx, "DELETE FROM sanctuary_residents WHERE explorer_id = ?", owner.id);
+        for (const [slot, mint] of mints.entries()) await run(tx, "INSERT INTO sanctuary_residents VALUES (?, ?, ?)", owner.id, mint, slot);
+        return sanctuary(owner.id, tx);
       });
     },
     trackedCollection(id: string, now: number) {
-      return db.prepare(`SELECT r.mint, r.pool FROM collections c JOIN registry r ON r.mint = c.mint
+      return all<{ mint: string; pool: string }>(db, `SELECT r.mint, r.pool FROM collections c JOIN registry r ON r.mint = c.mint
         WHERE c.explorer_id = ? AND (r.current_at IS NULL OR r.current_at < ?)
-        ORDER BY r.current_at, r.mint LIMIT 20`).all(id, now - FRESH_FOR) as { mint: string; pool: string }[];
+        ORDER BY r.current_at, r.mint LIMIT 20`, id, now - FRESH_FOR);
     },
-    progress,
-    ensureDaily(candidate: Survey, now: number) {
-      const existing = daily(now);
+    progress: (id: string | undefined, now: number) => progress(id, now),
+    async ensureDaily(candidate: Survey, now: number) {
+      const existing = await daily(now);
       if (existing) return existing;
       if (candidate.habitat !== expeditionHabitat(now) || candidate.status !== "live" || !candidate.observedAt || !candidate.signals.length) return null;
       const day = expeditionDay(now);
       const signals = candidate.signals.map((item) => ({ item, rank: digest(day + ":" + item.mint) }))
         .sort((a, b) => a.rank.localeCompare(b.rank)).slice(0, 3).map(({ item }) => item);
-      db.prepare("INSERT OR IGNORE INTO daily_expeditions VALUES (?, ?, ?, ?)")
-        .run(day, candidate.habitat, candidate.observedAt, JSON.stringify(signals));
+      await transaction((tx) => run(tx, "INSERT OR IGNORE INTO daily_expeditions VALUES (?, ?, ?, ?)",
+        day, candidate.habitat, candidate.observedAt, JSON.stringify(signals)));
       return daily(now);
     },
-    collectedMints(id: string | undefined, mints: string[]) {
-      if (!id) return [];
-      const lookup = db.prepare("SELECT 1 FROM collections WHERE explorer_id = ? AND mint = ?");
-      return mints.filter((mint) => lookup.get(id, mint));
+    async collectedMints(id: string | undefined, mints: string[]) {
+      if (!id || !mints.length) return [];
+      const found = new Set((await all<{ mint: string }>(db,
+        `SELECT mint FROM collections WHERE explorer_id = ? AND mint IN (${mints.map(() => "?").join(",")})`, id, ...mints))
+        .map(({ mint }) => mint));
+      return mints.filter((mint) => found.has(mint));
     },
-    actor,
-    species,
-    first,
-    collection,
-    allow(bucket: string, limit: number, window: number, now: number) {
-      if (now - lastAllowanceCleanup >= 60_000) {
-        db.prepare("DELETE FROM allowances WHERE expires_at <= ?").run(now);
-        lastAllowanceCleanup = now;
-      }
-      return takeBucket(bucket, limit, window, now);
+    actor: (token: string | undefined, now: number) => actor(token, now),
+    species: (mint: string) => species(mint),
+    async speciesMany(mints: string[]) {
+      if (!mints.length) return new Map<string, CatalogueSpecies>();
+      const rows = await all<RegistryRow & { mint: string }>(db, `SELECT mint, data, registered_at, current_observation AS observation
+        FROM registry WHERE mint IN (${mints.map(() => "?").join(",")})`, ...mints);
+      return new Map(rows.map((row) => [row.mint, specimen(row)]));
+    },
+    first: (mint: string) => first(mint),
+    collection: (id: string, limit?: number, offset?: number, search?: string) => collection(id, limit, offset, search),
+    /** A counted allowance in the database, shared by every instance. */
+    async allow(bucket: string, limit: number, window: number, now: number) {
+      return transaction(async (tx) => {
+        if (now - lastAllowanceCleanup >= 60_000) {
+          await run(tx, "DELETE FROM allowances WHERE expires_at <= ?", now);
+          lastAllowanceCleanup = now;
+        }
+        return takeBucket(tx, bucket, limit, window, now);
+      });
     },
     saveSurvey(habitat: Habitat, readings: Reading[], now: number) {
-      transaction(() => {
-        db.prepare("INSERT INTO surveys VALUES (?, ?, ?) ON CONFLICT(habitat) DO UPDATE SET observed_at = excluded.observed_at, signals = excluded.signals")
-          .run(habitat, now, JSON.stringify(readings.map(surveySignal)));
+      return transaction(async (tx) => {
+        await run(tx, "INSERT INTO surveys VALUES (?, ?, ?) ON CONFLICT(habitat) DO UPDATE SET observed_at = excluded.observed_at, signals = excluded.signals",
+          habitat, now, JSON.stringify(readings.map(surveySignal)));
         for (const { species: token, observation } of readings) {
-          const registered = db.prepare("INSERT OR IGNORE INTO registry (mint, pool, data, registered_at) VALUES (?, ?, ?, ?)")
-            .run(token.mint, token.pool, JSON.stringify(token), now);
-          const matchingPool = registered.changes || db.prepare("SELECT 1 FROM registry WHERE mint = ? AND pool = ?").get(token.mint, token.pool);
-          if (matchingPool) updateObservation(token.mint, observation, now);
+          const registered = await run(tx, "INSERT OR IGNORE INTO registry (mint, pool, data, registered_at) VALUES (?, ?, ?, ?)",
+            token.mint, token.pool, JSON.stringify(token), now);
+          const matchingPool = registered || await one(tx, "SELECT 1 FROM registry WHERE mint = ? AND pool = ?", token.mint, token.pool);
+          if (matchingPool) await updateObservation(tx, token.mint, observation, now);
         }
       });
     },
-    browse(limit: number, offset: number, search = "", missingFor?: string) {
+    async browse(limit: number, offset: number, search = "", missingFor?: string) {
       const selection = search.toLowerCase();
-      const rows = db.prepare(`
+      const rows = await all<RegistryRow>(db, `
         SELECT data, registered_at, current_observation AS observation FROM registry r
         WHERE (? = '' OR mint = ? OR instr(lower(json_extract(data, '$.name')), ?) > 0
           OR instr(lower(json_extract(data, '$.symbol')), ?) > 0)
         AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM collections c WHERE c.explorer_id = ? AND c.mint = r.mint))
         ORDER BY registered_at DESC, mint LIMIT ? OFFSET ?
-      `).all(selection, search, selection, selection, missingFor ?? null, missingFor ?? null, limit, offset) as RegistryRow[];
+      `, selection, search, selection, selection, missingFor ?? null, missingFor ?? null, limit, offset);
       return rows.map(specimen);
     },
-    guideProgress(explorer: string | undefined, mints: string[]) {
-      const total = Number(db.prepare("SELECT count(*) AS n FROM registry").get()?.n ?? 0);
+    async guideProgress(explorer: string | undefined, mints: string[]) {
+      const total = await count(db, "SELECT count(*) AS n FROM registry");
       if (!explorer) return { total, collected: 0, marked: [] as string[] };
-      const collected = Number(db.prepare("SELECT count(*) AS n FROM collections WHERE explorer_id = ?").get(explorer)?.n ?? 0);
-      const lookup = db.prepare("SELECT 1 FROM collections WHERE explorer_id = ? AND mint = ?");
-      return { total, collected, marked: mints.filter((mint) => lookup.get(explorer, mint)) };
+      const collected = await count(db, "SELECT count(*) AS n FROM collections WHERE explorer_id = ?", explorer);
+      const marked: string[] = [];
+      for (const mint of mints) if (await one(db, "SELECT 1 FROM collections WHERE explorer_id = ? AND mint = ?", explorer, mint)) marked.push(mint);
+      return { total, collected, marked };
     },
-    inviter(code: string) {
-      const id = invitation(code);
-      return id ? db.prepare("SELECT handle FROM explorers WHERE id = ?").get(id)?.handle as string : undefined;
+    async inviter(code: string) {
+      const id = await invitation(db, code);
+      return id ? (await one<{ handle: string }>(db, "SELECT handle FROM explorers WHERE id = ?", id))?.handle : undefined;
     },
-    history(mint: string, limit: number, offset: number) {
-      return (db.prepare(`${discoverySelect} WHERE d.mint = ?
-        ORDER BY d.discovered_at DESC, d.rowid DESC LIMIT ? OFFSET ?`).all(mint, limit, offset) as DiscoveryRow[]).map(discovery);
+    async history(mint: string, limit: number, offset: number) {
+      return (await all<DiscoveryRow>(db, `${discoverySelect} WHERE d.mint = ?
+        ORDER BY d.discovered_at DESC, d.rowid DESC LIMIT ? OFFSET ?`, mint, limit, offset)).map(discovery);
     },
-    profile(handle: string, limit: number, offset: number) {
-      const explorer = db.prepare("SELECT id, handle, invite FROM explorers WHERE handle = ?").get(handle) as Actor | undefined;
+    async profile(handle: string, limit: number, offset: number) {
+      const explorer = await one<Actor>(db, "SELECT id, handle, invite FROM explorers WHERE handle = ?", handle);
       if (!explorer) return undefined;
-      const trail = db.prepare(`
+      const trail = await all<TrailRow>(db, `
         SELECT d.mint, child.handle, d.habitat, d.discovered_at, f.explorer_id = d.explorer_id AS first,
           json_extract(s.data, '$.name') AS name
         FROM explorers child JOIN discoveries d ON d.explorer_id = child.id JOIN registry s ON s.mint = d.mint
         JOIN first_discoveries f ON f.mint = d.mint WHERE child.invited_by = ?
         ORDER BY d.discovered_at DESC, d.rowid DESC LIMIT 18
-      `).all(explorer.id) as TrailRow[];
-      return { handle, invite: explorer.invite, progress: progress(explorer.id, Date.now()),
-        hasSanctuary: Boolean(db.prepare("SELECT 1 FROM sanctuaries WHERE explorer_id = ? AND published = 1").get(explorer.id)), collection: collection(explorer.id, limit, offset),
+      `, explorer.id);
+      return { handle, invite: explorer.invite, progress: await progress(explorer.id, Date.now()),
+        hasSanctuary: Boolean(await one(db, "SELECT 1 FROM sanctuaries WHERE explorer_id = ? AND published = 1", explorer.id)),
+        collection: await collection(explorer.id, limit, offset),
         trail: trail.map((row) => ({ ...discovery(row), name: providerText(row.name, 100) || row.mint })) };
     },
     discover(token: string | undefined, habitat: Habitat, mint: string, invite: string | undefined, now: number) {
-      return transaction(() => {
-        const result = recordDiscovery(token, habitat, mint, invite, now, false);
+      return transaction(async (tx) => {
+        const result = await recordDiscovery(tx, await actor(token, now, tx), habitat, mint, invite, now, false, true);
         return { finding: result.finding, token: result.token };
       });
     },
     capture(token: string | undefined, habitat: Habitat, mint: string, invite: string | undefined, now: number, measure = false) {
-      return transaction(() => {
-        const result = recordDiscovery(token, habitat, mint, invite, now, true);
-        const caught: Catch = { ...result.finding, newCollection: result.newCollection, progress: progress(result.id, now) };
-        if (measure && caught.newCollection && caught.progress.total === 1) aggregate("first_captures", now);
-        return { finding: caught, token: result.token };
+      return transaction(async (tx) => {
+        const result = await recordDiscovery(tx, await actor(token, now, tx), habitat, mint, invite, now, true, true);
+        return { finding: await caught(tx, result, now, measure), token: result.token };
       });
     },
     collect(token: string | undefined, mint: string, now: number) {
-      return transaction(() => {
-        const explorer = actor(token, now);
+      return transaction(async (tx) => {
+        const explorer = await actor(token, now, tx);
         if (!explorer) throw new StoreError("session");
-        finding(explorer.id, mint);
-        db.prepare("INSERT OR IGNORE INTO collections VALUES (?, ?, ?)").run(explorer.id, mint, now);
-        return finding(explorer.id, mint);
+        await finding(tx, explorer.id, mint);
+        await run(tx, "INSERT OR IGNORE INTO collections VALUES (?, ?, ?)", explorer.id, mint, now);
+        return finding(tx, explorer.id, mint);
       });
     },
     register(token: string | undefined, handle: string, password: string, from: string | undefined, now: number, policy?: string) {
-      return transaction(() => {
-        if (db.prepare("SELECT 1 FROM explorers WHERE handle = ?").get(handle)) throw new StoreError("handle");
-        const existing = actor(token, now);
+      return transaction(async (tx) => {
+        if (await one(tx, "SELECT 1 FROM explorers WHERE handle = ?", handle)) throw new StoreError("handle");
+        const existing = await actor(token, now, tx);
         if (existing?.handle) throw new StoreError("session");
-        const explorer = existing ?? guest(from);
-        db.prepare("UPDATE explorers SET handle = ?, password = ? WHERE id = ?").run(handle, password, explorer.id);
-        db.prepare("DELETE FROM sessions WHERE explorer_id = ?").run(explorer.id);
-        if (policy) db.prepare("INSERT INTO policy_acceptance VALUES (?, ?, ?)").run(explorer.id, policy, now);
-        return session(explorer.id, now);
+        const explorer = existing ?? await guest(tx, from);
+        await run(tx, "UPDATE explorers SET handle = ?, password = ? WHERE id = ?", handle, password, explorer.id);
+        await run(tx, "DELETE FROM sessions WHERE explorer_id = ?", explorer.id);
+        if (policy) await run(tx, "INSERT INTO policy_acceptance VALUES (?, ?, ?)", explorer.id, policy, now);
+        return session(tx, explorer.id, now);
       });
     },
     credential(handle: string) {
-      return db.prepare("SELECT id, password FROM explorers WHERE handle = ?").get(handle) as Credential | undefined;
+      return one<Credential>(db, "SELECT id, password FROM explorers WHERE handle = ?", handle);
     },
-    login(id: string, now: number) { return transaction(() => session(id, now)); },
-    logout(token: string | undefined) {
-      if (token && /^[A-Za-z0-9_-]{32}$/.test(token)) db.prepare("DELETE FROM sessions WHERE hash = ?").run(digest(token));
+    login(id: string, now: number) { return transaction((tx) => session(tx, id, now)); },
+    async logout(token: string | undefined) {
+      if (token && tokenPattern.test(token)) await transaction((tx) => run(tx, "DELETE FROM sessions WHERE hash = ?", digest(token)));
     },
-    evolution(mint: string): Evolution {
-      const row = db.prepare("SELECT current_observation, current_at, historical FROM registry WHERE mint = ?").get(mint);
+    async evolution(mint: string): Promise<Evolution> {
+      const row = await one<{ current_observation: string | null; current_at: number | null; historical: string | null }>(db,
+        "SELECT current_observation, current_at, historical FROM registry WHERE mint = ?", mint);
       const current = typeof row?.current_observation === "string" ? JSON.parse(row.current_observation) as HabitatObservation : null;
       const historical = typeof row?.historical === "string" ? JSON.parse(row.historical) as Historical : null;
-      const earlier = typeof row?.current_at === "number" ? db.prepare(`
+      const earlier = typeof row?.current_at === "number" ? (await one<{ data: string }>(db, `
         SELECT data FROM observations WHERE mint = ? AND observed_at <= ? ORDER BY observed_at DESC LIMIT 1
-      `).get(mint, row.current_at - SURVEY_TTL)?.data : undefined;
+      `, mint, row.current_at - SURVEY_TTL))?.data : undefined;
       return { current, earlier: typeof earlier === "string" ? JSON.parse(earlier) as HabitatObservation : null, historical };
     },
     tracked(now: number, preferred: string) {
-      return db.prepare(`
+      return all<{ mint: string; pool: string }>(db, `
         SELECT mint, pool FROM registry s
         WHERE (s.current_at IS NULL OR s.current_at < ?) AND (s.mint = ? OR EXISTS (SELECT 1 FROM discoveries WHERE mint = s.mint))
         ORDER BY (s.mint = ?) DESC, s.current_at LIMIT 20
-      `).all(now - SURVEY_TTL, preferred, preferred) as { mint: string; pool: string }[];
+      `, now - SURVEY_TTL, preferred, preferred);
+    },
+    /** Pinned pools whose readings are oldest, across the whole registry, for the scheduled refresh. */
+    stalePinned(now: number, limit = 20) {
+      return all<{ mint: string; pool: string }>(db, `
+        SELECT mint, pool FROM registry WHERE current_at IS NULL OR current_at < ?
+        ORDER BY EXISTS (SELECT 1 FROM collections c WHERE c.mint = registry.mint) DESC, current_at, mint LIMIT ?
+      `, now - SURVEY_TTL, limit);
     },
     saveObservations(readings: Map<string, HabitatObservation>, now: number) {
-      transaction(() => { for (const [mint, observation] of readings) updateObservation(mint, observation, now); });
+      return transaction(async (tx) => { for (const [mint, observation] of readings) await updateObservation(tx, mint, observation, now); });
     },
-    historicalDue(mint: string, now: number) {
-      return Boolean(db.prepare("SELECT 1 FROM registry WHERE mint = ? AND (historical_at IS NULL OR historical_at < ?)")
-        .get(mint, now - 6 * 3600_000));
+    async historicalDue(mint: string, now: number) {
+      return Boolean(await one(db, "SELECT 1 FROM registry WHERE mint = ? AND (historical_at IS NULL OR historical_at < ?)", mint, now - 6 * 3600_000));
     },
     saveHistorical(mint: string, historical: Historical | null, now: number) {
-      db.prepare("UPDATE registry SET historical = COALESCE(?, historical), historical_at = ? WHERE mint = ?")
-        .run(historical ? JSON.stringify(historical) : null, now, mint);
+      return transaction((tx) => run(tx, "UPDATE registry SET historical = COALESCE(?, historical), historical_at = ? WHERE mint = ?",
+        historical ? JSON.stringify(historical) : null, now, mint));
     },
     reserveProvider(job: string, now: number) {
-      return transaction(() => {
-        db.prepare("DELETE FROM provider_jobs WHERE available_at <= ?").run(now);
-        if (db.prepare("SELECT 1 FROM provider_jobs WHERE job IN (?, 'cooldown')").get(job)) return false;
-        const exhausted = db.prepare(`
+      return transaction(async (tx) => {
+        await run(tx, "DELETE FROM provider_jobs WHERE available_at <= ?", now);
+        if (await one(tx, "SELECT 1 FROM provider_jobs WHERE job IN (?, 'cooldown')", job)) return false;
+        const exhausted = await one(tx, `
           SELECT 1 FROM allowances WHERE expires_at > ? AND
           ((bucket = 'provider:day' AND count >= ?) OR (bucket = 'provider:minute' AND count >= ?))
-        `).get(now, dailyLimit, minuteLimit);
+        `, now, dailyLimit, minuteLimit);
         if (exhausted) return false;
-        takeBucket("provider:day", dailyLimit, DAY, now);
-        takeBucket("provider:minute", minuteLimit, 60_000, now);
-        db.prepare("INSERT INTO provider_jobs VALUES (?, ?)").run(job, now + 30_000);
+        await takeBucket(tx, "provider:day", dailyLimit, DAY, now);
+        await takeBucket(tx, "provider:minute", minuteLimit, 60_000, now);
+        await run(tx, "INSERT INTO provider_jobs VALUES (?, ?)", job, now + 30_000);
         return true;
       });
     },
     finishProvider(job: string, waitUntil: number, retryAt: number | null) {
-      transaction(() => {
-        db.prepare("UPDATE provider_jobs SET available_at = ? WHERE job = ?").run(waitUntil, job);
-        if (retryAt !== null) db.prepare(`
+      return transaction(async (tx) => {
+        await run(tx, "UPDATE provider_jobs SET available_at = ? WHERE job = ?", waitUntil, job);
+        if (retryAt !== null) await run(tx, `
           INSERT INTO provider_jobs VALUES ('cooldown', ?) ON CONFLICT(job) DO UPDATE SET available_at = MAX(available_at, excluded.available_at)
-        `).run(retryAt);
+        `, retryAt);
       });
+    },
+
+    // ---- Native clients ---------------------------------------------------------------------------------------------
+
+    /** Starts a guest explorer for a native client and returns its bearer token (only its hash is stored). */
+    mobileGuest(now: number, invite?: string) {
+      return transaction(async (tx) => {
+        const explorer = await guest(tx, invite);
+        const token = random();
+        await run(tx, "DELETE FROM mobile_tokens WHERE expires_at <= ?", now);
+        await run(tx, "INSERT INTO mobile_tokens VALUES (?, ?, ?, ?, NULL)", digest(token), explorer.id, now, now + MOBILE_TOKEN_SECONDS * 1000);
+        return { token, expiresAt: iso(now + MOBILE_TOKEN_SECONDS * 1000) };
+      });
+    },
+    mobileActor: (token: string | undefined, now: number) => mobileActor(token, now),
+    async revokeMobile(token: string | undefined, now: number) {
+      if (!token || !tokenPattern.test(token)) return false;
+      return await transaction((tx) => run(tx, "UPDATE mobile_tokens SET revoked_at = ? WHERE hash = ? AND revoked_at IS NULL", now, digest(token))) === 1;
+    },
+    /**
+     * Issues a single-use encounter grant for a mint the habitat offers right now. The grant is the only way a native
+     * client can capture: it binds explorer, habitat and mint, expires, and is consumed by exactly one capture.
+     */
+    issueGrant(token: string | undefined, habitat: Habitat, mint: string, now: number) {
+      return transaction(async (tx) => {
+        const explorer = await mobileActor(token, now, tx);
+        if (!explorer) throw new StoreError("session");
+        if (!(await offered(tx, habitat, mint, now, true)).available) throw new StoreError("unavailable");
+        const grant = random();
+        await run(tx, "DELETE FROM encounter_grants WHERE expires_at <= ?", now - DAY);
+        await run(tx, "INSERT INTO encounter_grants VALUES (?, ?, ?, ?, ?, ?, NULL)",
+          digest(grant), explorer.id, habitat, mint, now, now + GRANT_LIFETIME);
+        return { grant, habitat, mint, issuedAt: iso(now), expiresAt: iso(now + GRANT_LIFETIME), minHoldMs: GRANT_MIN_HOLD };
+      });
+    },
+    /** Consumes a grant and records the capture in the same transaction. A replayed, foreign or expired grant fails. */
+    captureGrant(token: string | undefined, grant: unknown, now: number, measure = false) {
+      return transaction(async (tx) => {
+        const explorer = await mobileActor(token, now, tx);
+        if (!explorer) throw new StoreError("session");
+        if (typeof grant !== "string" || !tokenPattern.test(grant)) throw new StoreError("grant");
+        const hash = digest(grant);
+        const held = await one<{ habitat: Habitat; mint: string; issued_at: number }>(tx,
+          "SELECT habitat, mint, issued_at FROM encounter_grants WHERE hash = ? AND explorer_id = ? AND consumed_at IS NULL AND expires_at > ?",
+          hash, explorer.id, now);
+        if (!held) throw new StoreError("grant");
+        if (now - held.issued_at < GRANT_MIN_HOLD) throw new StoreError("early");
+        // Conditional consume: of any number of racing captures, exactly one changes this row.
+        if (await run(tx, "UPDATE encounter_grants SET consumed_at = ? WHERE hash = ? AND consumed_at IS NULL", now, hash) !== 1) {
+          throw new StoreError("grant");
+        }
+        const result = await recordDiscovery(tx, explorer, held.habitat, held.mint, undefined, now, true, false);
+        return caught(tx, result, now, measure);
+      });
+    },
+    async mobileCollection(id: string, limit: number, offset: number) {
+      return collection(id, limit, offset);
     },
   };
 }
 
-let store: ReturnType<typeof openStore> | undefined;
-export const getStore = () => store ??= openStore(resolve(/* turbopackIgnore: true */ process.env.WILD_DB_PATH || "data/wild.sqlite"));
+export type WildStore = Awaited<ReturnType<typeof openStore>>;
+
+function configuredTarget() {
+  if (process.env.TURSO_DATABASE_URL) return process.env.TURSO_DATABASE_URL;
+  if (process.env.WILD_DB_PATH) return process.env.WILD_DB_PATH;
+  return "file:./data/wild.db";
+}
+
+let store: Promise<WildStore> | undefined;
+export const getStore = () => store ??= openStore(configuredTarget(), process.env.TURSO_AUTH_TOKEN || undefined)
+  .catch((error) => { store = undefined; throw error; });

@@ -15,8 +15,7 @@ const localSigningKey = randomBytes(32);
 
 export const publicMode = () => process.env.WILD_DEPLOYMENT === "public";
 
-export function siteOrigin() {
-  const origin = process.env.WILD_PUBLIC_ORIGIN;
+function canonical(origin: string | undefined) {
   if (!origin) return undefined;
   try {
     const url = new URL(origin);
@@ -24,15 +23,46 @@ export function siteOrigin() {
   } catch { return undefined; }
 }
 
+/** Vercel's own system hostnames for this deployment; set by the platform, never by the client. */
+function vercelOrigins() {
+  if (!process.env.VERCEL) return [];
+  return [process.env.VERCEL_BRANCH_URL, process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]
+    .flatMap((host) => host && /^[a-z0-9.-]+$/i.test(host) ? [canonical(`https://${host}`)] : [])
+    .filter((origin): origin is string => Boolean(origin));
+}
+
+export function siteOrigin() {
+  const configured = canonical(process.env.WILD_PUBLIC_ORIGIN);
+  if (configured) return configured;
+  if (process.env.WILD_PUBLIC_ORIGIN) return undefined;
+  const [branch, deployment, production] = [process.env.VERCEL_BRANCH_URL, process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL];
+  const host = process.env.VERCEL_ENV === "production" ? production ?? deployment : branch ?? deployment;
+  return process.env.VERCEL && host && /^[a-z0-9.-]+$/i.test(host) ? canonical(`https://${host}`) : undefined;
+}
+
+/** Every origin a browser may legitimately post from: the canonical one plus this Vercel deployment's own hostnames. */
+export function allowedOrigins() {
+  return [...new Set([siteOrigin(), ...vercelOrigins()].filter((origin): origin is string => Boolean(origin)))];
+}
+
+function remoteStorage() {
+  const url = process.env.TURSO_DATABASE_URL ?? "";
+  return /^(libsql|https|wss):\/\//.test(url) && Boolean(process.env.TURSO_AUTH_TOKEN);
+}
+
 export function validateDeployment() {
   if (!publicMode()) return;
   if (!siteOrigin()) throw new Error("WILD_PUBLIC_ORIGIN must be a canonical HTTPS origin.");
-  if (!isAbsolute(process.env.WILD_DB_PATH ?? "")) throw new Error("WILD_DB_PATH must be an absolute persistent path.");
+  if (!remoteStorage() && !isAbsolute(process.env.WILD_DB_PATH ?? "")) {
+    throw new Error("Public mode needs TURSO_DATABASE_URL with TURSO_AUTH_TOKEN, or an absolute persistent WILD_DB_PATH.");
+  }
   if (!keyPattern.test(process.env.WILD_SECURITY_KEY ?? "")) throw new Error("WILD_SECURITY_KEY must be 32 bytes encoded as hex.");
   if (!process.env.COINGECKO_API_KEY) throw new Error("COINGECKO_API_KEY is required in public mode.");
   if (!keyPattern.test(process.env.WILD_OPS_TOKEN ?? "") || process.env.WILD_OPS_TOKEN === process.env.WILD_SECURITY_KEY) {
     throw new Error("WILD_OPS_TOKEN must be a separate 32-byte secret encoded as hex.");
   }
+  // Preview deployments are not a public launch; the operator and contact are required everywhere else.
+  if (process.env.VERCEL_ENV === "preview") return;
   if (!process.env.WILD_OPERATOR_NAME?.trim() || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(process.env.WILD_CONTACT_EMAIL ?? "")) {
     throw new Error("WILD_OPERATOR_NAME and WILD_CONTACT_EMAIL are required in public mode.");
   }
@@ -47,8 +77,8 @@ function sign(value: string) {
 export function mutationOrigin(request: NextRequest) {
   const origin = request.headers.get("origin");
   if (request.headers.get("sec-fetch-site") === "cross-site") return null;
-  const configured = siteOrigin();
-  if (configured || publicMode()) return origin === configured ? configured : null;
+  const allowed = allowedOrigins();
+  if (allowed.length || publicMode()) return origin && allowed.includes(origin) ? origin : null;
   if (!origin) return null;
   try {
     const url = new URL(origin);
@@ -105,9 +135,16 @@ export function networkBucket(raw: string | null) {
   return sign(`network:${words.slice(0, 4).join(":")}`);
 }
 
-export function clientBucket(request: NextRequest) {
-  // This field is overwritten by the private reverse proxy. Raw forwarding headers are ignored.
-  return publicMode() ? networkBucket(request.headers.get("x-wild-client-ip")) : "local";
+/**
+ * The client's address as stated by trusted infrastructure only. On Vercel the edge sets x-real-ip itself; on the
+ * Docker/Caddy deployment the private reverse proxy overwrites x-wild-client-ip. Other forwarding headers are ignored.
+ */
+export function clientAddress(headers: Headers) {
+  return process.env.VERCEL ? headers.get("x-real-ip") : headers.get("x-wild-client-ip");
+}
+
+export function clientBucket(request: NextRequest | Request) {
+  return publicMode() ? networkBucket(clientAddress(request.headers)) : "local";
 }
 
 export function opsAuthorized(request: Request) {

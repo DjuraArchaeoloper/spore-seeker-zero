@@ -4,6 +4,6 @@ export async function register() {
   const { getStore } = await import("./lib/server/store");
   const { log } = await import("./lib/server/log");
   validateDeployment();
-  getStore().ready();
-  log("info", "runtime.started", { storage: "sqlite" });
+  await (await getStore()).ready();
+  log("info", "runtime.started", { storage: process.env.TURSO_DATABASE_URL?.startsWith("libsql:") ? "turso" : "libsql-file" });
 }

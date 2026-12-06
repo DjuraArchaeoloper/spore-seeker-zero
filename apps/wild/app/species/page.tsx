@@ -14,12 +14,12 @@ export default async function Catalogue({ searchParams }: { searchParams: Promis
   const { page: raw = "", q, filter } = await searchParams;
   const page = /^\d{1,5}$/.test(raw) ? Math.max(1, Number(raw)) : 1;
   const search = typeof q === "string" ? q.trim().slice(0, 80) : "";
-  const store = getStore();
+  const store = await getStore();
   const token = sessionCookie(await cookies());
-  const explorer = store.actor(token, Date.now());
+  const explorer = await store.actor(token, Date.now());
   const missing = filter === "missing";
-  const items = store.browse(LIMIT + 1, (page - 1) * LIMIT, search, missing ? explorer?.id : undefined);
-  const progress = store.guideProgress(explorer?.id, items.slice(0, LIMIT).map(({ species }) => species.mint));
+  const items = await store.browse(LIMIT + 1, (page - 1) * LIMIT, search, missing ? explorer?.id : undefined);
+  const progress = await store.guideProgress(explorer?.id, items.slice(0, LIMIT).map(({ species }) => species.mint));
   return <main className="wrap registry guide">
     <div className="page-head guide-heading">
       <div className="cabinet-title"><h1>Find the missing</h1>

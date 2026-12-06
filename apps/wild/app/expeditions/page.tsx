@@ -13,11 +13,11 @@ export default async function Expeditions({ searchParams }: { searchParams: Prom
   const [query, cookie] = await Promise.all([searchParams, cookies()]);
   const period = query.board === "global" ? "global" : "weekly";
   const now = Date.now();
-  const store = getStore();
-  const player = store.actor(sessionCookie(cookie), now);
-  const rows = store.leaders(now, period);
-  const current = store.weekly(now);
-  const progress = store.progress(player?.id, now).weekly;
+  const store = await getStore();
+  const player = await store.actor(sessionCookie(cookie), now);
+  const rows = await store.leaders(now, period);
+  const current = await store.weekly(now);
+  const progress = (await store.progress(player?.id, now)).weekly;
   const deadline = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" }).format(weekStart(now) + WEEK);
 
   return <main className="wrap registry expedition-hall">

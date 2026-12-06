@@ -10,14 +10,14 @@ import { SanctuaryHabitat } from "../../../sanctuary/Habitat";
 export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: { params: Promise<{ handle: string }> }) {
   const { handle } = await params;
-  if (!handleOf(handle) || !getStore().publicSanctuary(handle)) return { title: "Explorer Sanctuary", robots: { index: false } };
+  if (!handleOf(handle) || !await (await getStore()).publicSanctuary(handle)) return { title: "Explorer Sanctuary", robots: { index: false } };
   return sharingMetadata(`/explorers/${handle}/sanctuary`, `@${handle}’s Sanctuary`, "Visit a living habitat of collected species in SPØR WILD.", true);
 }
 
 export default async function PublicSanctuary({ params }: { params: Promise<{ handle: string }> }) {
   const { handle } = await params;
   if (!handleOf(handle)) notFound();
-  const sanctuary = getStore().publicSanctuary(handle);
+  const sanctuary = await (await getStore()).publicSanctuary(handle);
   if (!sanctuary) notFound();
   return <main className="wrap registry sanctuary">
     <Link className="quiet-link back-link" href={`/explorers/${handle}`}><Icon name="left" size={16} /> @{handle}’s expedition</Link>

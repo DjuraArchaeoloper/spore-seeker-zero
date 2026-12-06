@@ -1,4 +1,4 @@
-import { fileURLToPath } from "node:url";
+﻿import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 
@@ -10,6 +10,8 @@ export default function nextConfig(phase: string): NextConfig {
       outputFileTracingRoot: fileURLToPath(new URL("../../", import.meta.url)),
     } : {}),
     transpilePackages: ["@spore/shared"],
+    // libsql ships native bindings per platform; keep it out of the server bundle.
+    serverExternalPackages: ["@libsql/client", "libsql"],
     ...(phase === PHASE_DEVELOPMENT_SERVER ? {
       pageExtensions: ["dev.tsx", "tsx", "ts", "jsx", "js"],
     } : {}),

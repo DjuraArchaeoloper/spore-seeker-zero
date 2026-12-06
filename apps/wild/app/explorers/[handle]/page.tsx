@@ -14,7 +14,7 @@ const LIMIT = 24;
 
 export async function generateMetadata({ params }: Props) {
   const { handle } = await params;
-  if (!handleOf(handle) || !getStore().profile(handle, 1, 0)) return { title: "Expedition", robots: { index: false } };
+  if (!handleOf(handle) || !await (await getStore()).profile(handle, 1, 0)) return { title: "Expedition", robots: { index: false } };
   return sharingMetadata(`/explorers/${handle}`, `@${handle}’s Expedition`, "Follow this explorer’s discoveries and shared spore trail in SPØR WILD.", true);
 }
 
@@ -22,7 +22,7 @@ export default async function ExplorerPage({ params, searchParams }: Props) {
   const [{ handle }, query] = await Promise.all([params, searchParams]);
   if (!handleOf(handle)) notFound();
   const page = /^\d{1,5}$/.test(query.page ?? "") ? Math.max(1, Number(query.page)) : 1;
-  const profile = getStore().profile(handle, LIMIT + 1, (page - 1) * LIMIT);
+  const profile = await (await getStore()).profile(handle, LIMIT + 1, (page - 1) * LIMIT);
   if (!profile) notFound();
   return <main className="wrap registry expedition-page">
     <section className="expedition-banner">

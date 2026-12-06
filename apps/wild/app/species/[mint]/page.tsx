@@ -17,7 +17,7 @@ const LIMIT = 24;
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { mint } = await params;
   if (!isCanonicalSolanaAddress(mint)) return {};
-  const detail = getStore().species(mint);
+  const detail = await (await getStore()).species(mint);
   if (!detail) return {};
   const name = detail.species.name;
   const description = `Meet ${name}, a living species in SPØR WILD.`;
@@ -27,12 +27,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function SpeciesPage({ params, searchParams }: Props) {
   const [{ mint }, query] = await Promise.all([params, searchParams]);
   if (!isCanonicalSolanaAddress(mint)) notFound();
-  const store = getStore();
-  const detail = store.species(mint);
+  const store = await getStore();
+  const detail = await store.species(mint);
   if (!detail) notFound();
   const page = /^\d{1,5}$/.test(query.page ?? "") ? Math.max(1, Number(query.page)) : 1;
-  const history = store.history(mint, LIMIT + 1, (page - 1) * LIMIT);
-  const first = store.first(mint);
+  const history = await store.history(mint, LIMIT + 1, (page - 1) * LIMIT);
+  const first = await store.first(mint);
   const { species } = detail;
   return <main className="wrap registry creature-page">
     <Link className="quiet-link back-link" href="/species"><Icon name="left" size={16} /> Back to the Field Guide</Link>
@@ -42,7 +42,7 @@ export default async function SpeciesPage({ params, searchParams }: Props) {
       </div>
       <Share label="Share this species" path={`/species/${mint}`} />
     </div>
-    <Evolution detail={detail} asOf={Date.now()} initial={store.evolution(mint)} habitat={first?.habitat ?? "reef"} />
+    <Evolution detail={detail} asOf={Date.now()} initial={await store.evolution(mint)} habitat={first?.habitat ?? "reef"} />
     <section className="discovery-banner" aria-labelledby="finder-title">
       <span className="finder-medal"><Icon name="brand" size={42} /></span>
       <div><p className="overline">First contact</p><h2 id="finder-title">{first ? <DiscoveryCredit record={first} /> : "Waiting to be found"}</h2>

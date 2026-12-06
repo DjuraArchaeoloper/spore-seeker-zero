@@ -1,0 +1,9 @@
+﻿{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "installCommand": "cd ../.. && npm ci --workspace @spore/wild --workspace @spore/shared",
+  "regions": ["iad1"],
+  "crons": [
+    { "path": "/api/cron/prewarm", "schedule": "15 5 * * *" }
+  ]
+}
