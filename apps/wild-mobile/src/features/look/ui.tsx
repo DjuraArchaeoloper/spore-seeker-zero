@@ -6,6 +6,7 @@ import { useEffect, useMemo, type ReactNode } from 'react'
 import { Pressable, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withSequence, withTiming } from 'react-native-reanimated'
 import type { Look } from './tokens'
+import { useFocused } from './use-focused'
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable)
 
@@ -34,7 +35,7 @@ export function PrimaryButton({ look, label, onPress, disabled, icon }: {
           overflow: 'hidden',
         }, body]}
       >
-        {pill ? <View style={{ position: 'absolute', top: 6, left: 22, right: 22, height: 10, borderRadius: 5, backgroundColor: 'rgba(255,255,255,0.45)' }} /> : null}
+        {pill ? <View style={{ position: 'absolute', top: 4, left: 28, right: 28, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.5)' }} /> : null}
         {icon}
         <Text style={{ fontFamily: look.display, fontSize: 22, color: look.primaryInk, letterSpacing: look.variant === 'A' ? 0.2 : 0.6, includeFontPadding: false }}>
           {label}
@@ -58,7 +59,7 @@ export function Display({ look, children, size = 40, color, style, lines }: {
 const titanFont = require('../../../assets/fonts/TitanOne_400Regular.ttf')
 
 /** Field Trip's poster headline: a thick ink outline around bright fill, like a sticker on a lunchbox. */
-export function OutlinedTitle({ lines, size, fill, ink, width, align = 'center', stroke = 7 }: {
+export function OutlinedTitle({ lines, size, fill, ink, width, align = 'center', stroke = 4.5 }: {
   lines: string[]; size: number; fill: string; ink: string; width: number; align?: 'center' | 'left'; stroke?: number
 }) {
   const font = useFont(titanFont, size)
@@ -112,6 +113,7 @@ export function usePop(delay = 0) {
 export function Backdrop({ look, width, height, accent, horizon = 0.62 }: {
   look: Look; width: number; height: number; accent: string; horizon?: number
 }) {
+  const focused = useFocused()
   const hills = useMemo(() => {
     const y = height * horizon
     const back = Skia.PathBuilder.Make()
@@ -136,6 +138,7 @@ export function Backdrop({ look, width, height, accent, horizon = 0.62 }: {
       { x: width * 0.95, y: y - 6, r: 24 }, { x: width * 0.52, y: y + 40, r: 22 }, { x: width * 0.59, y: y + 30, r: 28 },
     ]
   }, [width, height, horizon])
+  if (!focused) return <View style={{ position: 'absolute', width, height, backgroundColor: look.sky[1] }} />
   if (look.variant === 'A') {
     return (
       <Canvas style={{ position: 'absolute', width, height }} pointerEvents="none">
@@ -165,8 +168,8 @@ export function Backdrop({ look, width, height, accent, horizon = 0.62 }: {
       <Rect x={0} y={0} width={width} height={height}>
         <LinearGradient start={vec(0, 0)} end={vec(0, height * horizon)} colors={look.sky} />
       </Rect>
-      {cloud(width * 0.2, height * 0.1, 34, 'c1')}
-      {cloud(width * 0.78, height * 0.18, 26, 'c2')}
+      {cloud(width * 0.24, height * 0.2, 30, 'c1')}
+      {cloud(width * 0.8, height * 0.28, 24, 'c2')}
       <Path path={hills.back} color={look.ink} style="stroke" strokeWidth={8} />
       <Path path={hills.back} color={accent} />
       <Path path={hills.front} color={look.ink} style="stroke" strokeWidth={8} />

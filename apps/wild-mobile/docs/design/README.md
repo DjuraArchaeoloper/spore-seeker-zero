@@ -1,0 +1,45 @@
+# Design variants: Run 1 review
+
+Locked direction: Pokémon GO energy with Neko Atsume charm. A bright, sunlit world where the catch is the hero and collecting feels like filling a sticker album.
+
+Both variants are real native screens. They use real authored creatures drawn by the shared rig in Skia, and live CoinGecko data from the WILD server (the Turso database shared with the Vercel preview). The captures come from the actual first minute: a fresh guest, a server-granted encounter, hold-to-catch, the reveal, then the album.
+
+| | A: Sticker Album | B: Field Trip |
+| --- | --- | --- |
+| Welcome | `A/welcome-emulator.png` | `B/welcome-emulator.png` |
+| Reveal | `A/reveal-emulator.png` ($SOL) | `B/reveal-emulator.png` ($CRCLx, world first) |
+| Collection | `A/collection-emulator.png` (3 / 91) | `B/collection-emulator.png` (4 / 91) |
+
+These are **emulator captures** (Pixel 8 AVD, 1080×2400) because no Seeker was connected. Use `scripts/capture-variants.ps1 -Device <seeker-serial> -Suffix seeker` to produce the Seeker set.
+
+## A: Sticker Album
+- Baloo 2 ExtraBold display type with Nunito text. Warm chocolate ink (no navy or purple), cream paper, a flat sky with a cut-paper sun, and hills in the habitat's colour.
+- Each catch becomes a die-cut sticker: a white dilated outline plus a soft shadow on a habitat-coloured tile, with holographic foil for Elusive and Uncommon. The reveal is a taped card that slaps onto the page.
+- The album shows owned stickers, plus dashed empty slots holding silhouettes of species out in the wild right now.
+
+## B: Field Trip
+- Titan One poster type with a thick ink outline, and Rubik text. A toy diorama: outlined clouds, rolling grass, round bushes.
+- Each catch is a scalloped postage stamp, and the creature pops out over the rim. The album is a "Field Journal" of stamps and silhouette stamps.
+
+## Recommendation: A, with one idea borrowed from B
+A is the stronger product.
+1. **It frames the art.** The authored creatures are ornate and painterly, and a few are a little grim (anglerfish teeth). A's white die-cut edge makes each one read as a desirable object, a sticker you own. B's cartoon diorama puts painterly creatures next to flat toy bushes, and the two styles fight.
+2. **It shares better.** A's reveal card (tape, tilt, sticker, chips) is the frame most worth a screenshot. B's poster headline is loud, but the stamp crops long-bodied families (the ribbon colony on the CRCLx reveal).
+3. **It's easier to read.** A's text sits on white cards. B's outlined display type is heavy at small sizes.
+
+Borrow from B: the **stamp** shape works as the daily-expedition and achievement badge in Compete. It gives Compete its own identity without a second art direction.
+
+## Known issues (both variants), fixed in Run 2 after the pick
+- The reveal uses the compact (field) cutouts. Portrait cutouts should load on reveal for a crisper sticker.
+- Long families (ribbon colony, glider) need per-family framing on cards and stamps.
+- The Welcome "live" scene sits in the sky. Run 2 should ground creatures in the habitat, peeking from props, which is where B's "pop out" idea belongs.
+
+## Performance (measured)
+These numbers are UI-thread frames reported by `useUiFps` (`?fps=N` on the Catch screen) in the release APK on the **emulator**. The emulator itself manages only ~27 FPS with 1 creature (OpenGL ES translator), so they are **not Seeker numbers**.
+
+| Creatures | Emulator FPS (5 s windows) |
+| --- | --- |
+| 1 | 21, 27.6, 27.4 |
+| 12 | 23.8, 17, 16.6, 14.4, 17.4 |
+
+Next step: measure on the Seeker (`adb shell am start -d "spor-wild://catch?fps=12" com.spor.wild.dev`, then `adb logcat -s ReactNativeJS | findstr wild-fps`). If it falls short of 60, reuse matrices and rects across frames instead of allocating them per draw, and batch the rotation-only parts through Skia's `drawAtlas`.

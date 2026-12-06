@@ -2,7 +2,9 @@ import {
   BlendMode, Canvas, Picture, Skia, TileMode, createPicture, useClock, type SkPicture,
 } from '@shopify/react-native-skia'
 import { useEffect, useMemo, useState } from 'react'
+import { Image, View } from 'react-native'
 import { useDerivedValue, useReducedMotion } from 'react-native-reanimated'
+import { useFocused } from '@/features/look/use-focused'
 import { loadCreature, type LoadedCreature } from './loader'
 import { paintCreature } from './paint'
 
@@ -42,6 +44,7 @@ const fraction = (value: number) => {
 export function CreatureScene({ creatures, width, height, radius = 46, top = 0.18, bottom = 0.86 }: {
   creatures: LoadedCreature[]; width: number; height: number; radius?: number; top?: number; bottom?: number
 }) {
+  const focused = useFocused()
   const clock = useClock()
   const reduced = useReducedMotion()
   const paint = useMemo(() => Skia.Paint(), [])
@@ -64,6 +67,7 @@ export function CreatureScene({ creatures, width, height, radius = 46, top = 0.1
     }
     return recorder.finishRecordingAsPicture()
   })
+  if (!focused) return <View style={{ width, height }} />
   return (
     <Canvas style={{ width, height }} pointerEvents="none">
       <Picture picture={picture} />
@@ -126,6 +130,7 @@ export function CreatureArt({ creature, size, mode = 'plain', sheen = [], silhou
   creature: LoadedCreature | null; size: number; mode?: ArtMode; sheen?: string[]; silhouette?: string; animated?: boolean
   heading?: number
 }) {
+  const focused = useFocused()
   const clock = useClock()
   const reduced = useReducedMotion()
   const active = animated && !reduced
@@ -136,6 +141,7 @@ export function CreatureArt({ creature, size, mode = 'plain', sheen = [], silhou
     if (creature) drawArt(canvas, creature, size, active ? clock.value / 1000 : 0, mode, sheen, silhouette, active, heading)
     return recorder.finishRecordingAsPicture()
   })
+  if (!focused) return <View style={{ width: size, height: size }} />
   return (
     <Canvas style={{ width: size, height: size }} pointerEvents="none">
       <Picture picture={picture} />
@@ -143,16 +149,33 @@ export function CreatureArt({ creature, size, mode = 'plain', sheen = [], silhou
   )
 }
 
-/** A still creature for dense grids: drawn once, no per-frame work. */
+const stills = new Map<string, string>()
+
+/**
+ * A still creature for dense grids: rendered once into an offscreen raster surface and shown as a plain image, so a
+ * grid of 50 creatures costs no live GPU surfaces. Cached per species, size and mode.
+ */
 export function CreatureStill({ creature, size, mode = 'plain', sheen = [], silhouette = '#3A2410' }: {
   creature: LoadedCreature | null; size: number; mode?: ArtMode; sheen?: string[]; silhouette?: string
 }) {
-  const picture = useMemo(() => creature
-    ? createPicture((canvas) => drawArt(canvas, creature, size, 0, mode, sheen, silhouette, false, 1), Skia.XYWHRect(0, 0, size, size))
-    : null, [creature, size, mode, sheen, silhouette])
-  return (
-    <Canvas style={{ width: size, height: size }} pointerEvents="none">
-      {picture ? <Picture picture={picture} /> : null}
-    </Canvas>
-  )
+  const uri = useMemo(() => {
+    if (!creature) return null
+    const key = [creature.mint, Math.round(size), mode, sheen.join(','), silhouette].join('|')
+    const hit = stills.get(key)
+    if (hit) return hit
+    const scale = 2
+    const surface = Skia.Surface.Make(Math.round(size * scale), Math.round(size * scale))
+    if (!surface) return null
+    const canvas = surface.getCanvas()
+    canvas.scale(scale, scale)
+    canvas.drawPicture(createPicture((recording) => drawArt(recording, creature, size, 0, mode, sheen, silhouette, false, 1),
+      Skia.XYWHRect(0, 0, size, size)))
+    const data = `data:image/png;base64,${surface.makeImageSnapshot().encodeToBase64()}`
+    stills.set(key, data)
+    if (stills.size > 160) stills.delete(stills.keys().next().value!)
+    return data
+  }, [creature, size, mode, sheen, silhouette])
+  return uri
+    ? <Image source={{ uri }} style={{ width: size, height: size }} accessibilityIgnoresInvertColors />
+    : <View style={{ width: size, height: size }} />
 }

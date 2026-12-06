@@ -24,7 +24,7 @@ export default function Reveal() {
   const title = usePop(80)
   const footer = usePop(520)
   useEffect(() => {
-    card.value = withDelay(180, withSpring(1, { damping: 8, stiffness: 140, mass: 0.9 }))
+    card.value = withDelay(180, withSpring(1, { damping: 13, stiffness: 170, mass: 0.8 }))
   }, [card])
   const cardStyle = useAnimatedStyle(() => ({
     opacity: card.value,

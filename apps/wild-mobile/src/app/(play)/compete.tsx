@@ -1,4 +1,3 @@
-import { router } from 'expo-router'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useGame } from '@/features/game/game-provider'
@@ -22,9 +21,6 @@ export default function Compete() {
       <Display look={look} size={36}>Compete</Display>
       {row('Daily expedition', progress ? `${progress.daily.seen.length} / ${progress.daily.goal} in ${look.habitats[progress.daily.habitat].label}` : '…')}
       {row('Weekly route', progress ? `${progress.weekly.seen.length} / ${progress.weekly.goal} habitats this week` : '…')}
-      <Pressable accessibilityRole="button" onPress={() => router.push('/wallet')} style={{ minHeight: 56, justifyContent: 'center' }}>
-        <Text style={{ fontFamily: look.textHeavy, fontSize: 15, color: look.ink }}>Wallet (Mobile Wallet Adapter) ›</Text>
-      </Pressable>
       <Pressable accessibilityRole="button" onPress={() => setVariant(variant === 'A' ? 'B' : 'A')} style={{ minHeight: 56, justifyContent: 'center' }}>
         <Text style={{ fontFamily: look.textBold, fontSize: 14, color: look.muted }}>Design preview: {look.name} (tap to switch)</Text>
       </Pressable>

@@ -68,7 +68,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     },
     nextSighting: () => {
       const all = world?.habitats.flatMap((habitat) => habitat.sightings.map((sighting) => ({ sighting, habitat }))) ?? []
-      const open = all.filter(({ sighting }) => sighting.catchable && sighting.species && !sighting.collected)
+      // The world list refreshes asynchronously after a catch, so also skip what this explorer already holds.
+      const held = new Set([...(collection?.items ?? []).map((item) => item.mint), ...(lastCatch ? [lastCatch.species.mint] : [])])
+      const open = all.filter(({ sighting }) => sighting.catchable && sighting.species && !sighting.collected && !held.has(sighting.mint))
       const pick = open.find(({ sighting }) => sighting.daily) ?? open.find(({ habitat }) => habitat.daily) ?? open[0]
       return pick?.sighting ?? null
     },
