@@ -116,7 +116,7 @@ export default function Scan() {
 
       <View style={{ flex: 1 }} />
 
-      <KeyboardAvoidingView behavior="padding" style={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 16, gap: 10 }}>
+      <KeyboardAvoidingView behavior="padding" style={{ paddingHorizontal: 20, paddingBottom: Math.max(insets.bottom, 24) + 24, gap: 10 }}>
         {outcome?.kind === 'busy' ? (
           <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <ActivityIndicator color={look.ink} />

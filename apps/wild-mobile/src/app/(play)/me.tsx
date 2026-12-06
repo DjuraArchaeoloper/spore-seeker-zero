@@ -34,7 +34,7 @@ export default function Me() {
           <Text numberOfLines={1} style={{ fontFamily: look.textHeavy, fontSize: 18, color: look.ink }}>
             {me?.explorer.handle ? `@${me.explorer.handle}` : wallet ? shortAddress(wallet.address) : 'Guest explorer'}
           </Text>
-          <Body size={14}>{collected} {collected === 1 ? 'species' : 'species'} collected · {me?.explorer.firsts ?? 0} world firsts</Body>
+          <Body size={14}>{collected} species collected · {me?.explorer.firsts ?? 0} {me?.explorer.firsts === 1 ? 'world first' : 'world firsts'}</Body>
         </View>
         {seeker ? (
           <View accessibilityLabel="Verified Seeker" style={{ alignItems: 'center' }}>

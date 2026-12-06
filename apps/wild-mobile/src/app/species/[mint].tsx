@@ -17,7 +17,7 @@ const usd = {
   format: (value: number) => {
     const abs = Math.abs(value)
     const [div, unit] = abs >= 1e9 ? [1e9, 'B'] : abs >= 1e6 ? [1e6, 'M'] : abs >= 1e3 ? [1e3, 'K'] : [1, '']
-    return `${value < 0 ? '-' : ''}${(abs / div).toFixed(div === 1 ? 0 : 1)}${unit}`
+    return `${value < 0 ? '-' : ''}$${(abs / div).toFixed(div === 1 ? 0 : 1)}${unit}`
   },
 }
 const count = new Intl.NumberFormat('en')
