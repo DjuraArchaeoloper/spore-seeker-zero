@@ -2,7 +2,7 @@ import {
   BlendMode, Canvas, Picture, Skia, TileMode, createPicture, useClock, type SkPicture,
 } from '@shopify/react-native-skia'
 import { useEffect, useMemo, useState } from 'react'
-import { Image, View } from 'react-native'
+import { Image, Pressable, View } from 'react-native'
 import { useDerivedValue, useReducedMotion } from 'react-native-reanimated'
 import { useFocused } from '@/features/look/use-focused'
 import { loadCreature, type LoadedCreature } from './loader'
@@ -12,6 +12,7 @@ export function useCreature(mint: string | null | undefined) {
   const [creature, setCreature] = useState<LoadedCreature | null>(null)
   useEffect(() => {
     let live = true
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a new mint clears the old art
     setCreature(null)
     if (mint) loadCreature(mint).then((loaded) => { if (live) setCreature(loaded) }).catch(() => undefined)
     return () => { live = false }
@@ -37,12 +38,27 @@ const fraction = (value: number) => {
   return value - Math.floor(value)
 }
 
+/** Where creature i of n is at time t (seconds). Shared by the drawing worklet and the tap hit-test. */
+function fieldPosition(seed: number, i: number, count: number, t: number, width: number, height: number, top: number, bottom: number, radius: number) {
+  'worklet'
+  const lane = (i + 0.5) / count
+  const speed = 0.16 + fraction(seed * 7.3) * 0.12
+  const drift = Math.sin(t * speed + seed * 3)
+  return {
+    x: width * (0.1 + 0.8 * fraction(lane + seed * 0.37)) + drift * width * 0.12,
+    y: height * (top + (bottom - top) * fraction(lane * 0.61 + seed * 0.21)) + Math.sin(t * speed * 1.7 + seed) * height * 0.025,
+    heading: Math.cos(t * speed + seed * 3) >= 0 ? 1 : -1,
+    size: radius * (0.82 + fraction(seed * 2.1) * 0.36),
+  }
+}
+
 /**
  * A living field: each creature wanders on its own path (seeded from its genome), facing where it swims.
- * The whole scene is one Skia picture rebuilt on the UI thread every frame.
+ * The whole scene is one Skia picture rebuilt on the UI thread every frame. With onPick, tapping a creature picks it.
  */
-export function CreatureScene({ creatures, width, height, radius = 46, top = 0.18, bottom = 0.86 }: {
+export function CreatureScene({ creatures, width, height, radius = 46, top = 0.18, bottom = 0.86, onPick }: {
   creatures: LoadedCreature[]; width: number; height: number; radius?: number; top?: number; bottom?: number
+  onPick?: (creature: LoadedCreature) => void
 }) {
   const focused = useFocused()
   const clock = useClock()
@@ -55,23 +71,34 @@ export function CreatureScene({ creatures, width, height, radius = 46, top = 0.1
     const count = creatures.length
     for (let i = 0; i < count; i++) {
       const creature = creatures[i]
-      const seed = creature.rig.phase
-      const lane = (i + 0.5) / count
-      const speed = 0.16 + fraction(seed * 7.3) * 0.12
-      const drift = Math.sin(t * speed + seed * 3)
-      const x = width * (0.1 + 0.8 * fraction(lane + seed * 0.37)) + drift * width * 0.12
-      const y = height * (top + (bottom - top) * fraction(lane * 0.61 + seed * 0.21)) + Math.sin(t * speed * 1.7 + seed) * height * 0.025
-      const heading = Math.cos(t * speed + seed * 3) >= 0 ? 1 : -1
-      const size = radius * (0.82 + fraction(seed * 2.1) * 0.36)
-      paintCreature(canvas, creature, x, y, size, heading, t + seed, paint, 1, 'field', reduced)
+      const at = fieldPosition(creature.rig.phase, i, count, t, width, height, top, bottom, radius)
+      paintCreature(canvas, creature, at.x, at.y, at.size, at.heading, t + creature.rig.phase, paint, 1, 'field', reduced)
     }
     return recorder.finishRecordingAsPicture()
   })
   if (!focused) return <View style={{ width, height }} />
-  return (
+  const canvas = (
     <Canvas style={{ width, height }} pointerEvents="none">
       <Picture picture={picture} />
     </Canvas>
+  )
+  if (!onPick) return canvas
+  const pick = (x: number, y: number) => {
+    const t = reduced ? 0 : clock.value / 1000
+    let best: { creature: LoadedCreature; distance: number } | null = null
+    creatures.forEach((creature, i) => {
+      const at = fieldPosition(creature.rig.phase, i, creatures.length, t, width, height, top, bottom, radius)
+      const distance = Math.hypot(at.x - x, at.y - y)
+      // Generous: anywhere within 1.5 body radii (and at least 44 dp) counts as touching it.
+      if (distance < Math.max(44, at.size * 1.5) && (!best || distance < best.distance)) best = { creature, distance }
+    })
+    if (best) onPick((best as { creature: LoadedCreature }).creature)
+  }
+  return (
+    <Pressable onPress={(event) => pick(event.nativeEvent.locationX, event.nativeEvent.locationY)} accessibilityRole="button"
+      accessibilityLabel="Tap a creature to start its encounter" style={{ width, height }}>
+      {canvas}
+    </Pressable>
   )
 }
 
@@ -87,7 +114,7 @@ function stickerEdge(border: number, shadow: string) {
   return edge
 }
 
-function drawArt(canvas: ReturnType<ReturnType<typeof Skia.PictureRecorder>['beginRecording']>, creature: LoadedCreature,
+export function drawArt(canvas: ReturnType<ReturnType<typeof Skia.PictureRecorder>['beginRecording']>, creature: LoadedCreature,
   size: number, t: number, mode: ArtMode, sheen: string[], silhouette: string, active: boolean, heading: number) {
   'worklet'
   const plain = Skia.Paint()

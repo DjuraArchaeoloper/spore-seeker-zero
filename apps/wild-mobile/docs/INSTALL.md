@@ -54,16 +54,16 @@ adb reverse tcp:3100 tcp:3100
 
 Start the server from the repository root: `npm run dev --workspace @spore/wild -- --port 3100`. It reads `apps/wild/.env.local`.
 
-## Design-variant deep links
+## Deep links
 
-These open a screen in a given look (A = Sticker Album, B = Field Trip):
+Variant A ("Sticker Album") is the only look since Run 2. Useful deep links on a dev or preview build:
 
 ```powershell
-adb shell am start -a android.intent.action.VIEW -d "spor-wild://welcome?look=A" com.spor.wild.dev
+adb shell am start -a android.intent.action.VIEW -d "spor-wild://catch?fps=12" com.spor.wild.dev
 ```
 
 ```powershell
-adb shell am start -a android.intent.action.VIEW -d "spor-wild://collect?look=B" com.spor.wild.dev
+adb shell am start -a android.intent.action.VIEW -d "'spor-wild://parity?genome=53504f52450000005345454b45520000&size=300'" com.spor.wild.dev
 ```
 
 ## Screenshots

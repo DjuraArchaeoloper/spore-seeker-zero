@@ -1,5 +1,7 @@
 # Design variants: Run 1 review
 
+> **Decision (Run 2): Variant A "Sticker Album" everywhere.** Variant B's code, fonts and capture script were removed; only its scalloped stamp shape survives, for Compete badges and achievements. The captures below are kept as the Run 1 record.
+
 Locked direction: Pokémon GO energy with Neko Atsume charm. A bright, sunlit world where the catch is the hero and collecting feels like filling a sticker album.
 
 Both variants are real native screens. They use real authored creatures drawn by the shared rig in Skia, and live CoinGecko data from the WILD server (the Turso database shared with the Vercel preview). The captures come from the actual first minute: a fresh guest, a server-granted encounter, hold-to-catch, the reveal, then the album.
@@ -10,7 +12,7 @@ Both variants are real native screens. They use real authored creatures drawn by
 | Reveal | `A/reveal-emulator.png` ($SOL) | `B/reveal-emulator.png` ($CRCLx, world first) |
 | Collection | `A/collection-emulator.png` (3 / 91) | `B/collection-emulator.png` (4 / 91) |
 
-These are **emulator captures** (Pixel 8 AVD, 1080×2400) because no Seeker was connected. Use `scripts/capture-variants.ps1 -Device <seeker-serial> -Suffix seeker` to produce the Seeker set.
+These are **emulator captures** (Pixel 8 AVD, 1080×2400) because no Seeker was connected.
 
 ## A: Sticker Album
 - Baloo 2 ExtraBold display type with Nunito text. Warm chocolate ink (no navy or purple), cream paper, a flat sky with a cut-paper sun, and hills in the habitat's colour.

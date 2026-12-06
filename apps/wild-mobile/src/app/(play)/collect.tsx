@@ -1,36 +1,55 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
 import { router, useFocusEffect } from 'expo-router'
-import { useCallback, useMemo } from 'react'
-import { FlatList, Text, View, useWindowDimensions } from 'react-native'
+import { useCallback, useMemo, useState } from 'react'
+import { FlatList, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CreatureStill, useCreature } from '@/features/creatures/creature-canvas'
-import type { Rarity } from '@/features/game/api'
-import { useGame } from '@/features/game/game-provider'
-import type { Look } from '@/features/look/tokens'
-import { useLook } from '@/features/look/use-look'
-import { Display, OutlinedTitle, PrimaryButton, StampBadge } from '@/features/look/ui'
+import { api, type CollectionItem, type HabitatId, type Rarity, type Sighting } from '@/features/game/api'
+import { flags, useGame } from '@/features/game/game-provider'
+import { HABITAT_ORDER, look, symbolOf } from '@/features/look/tokens'
+import { Body, Card, Display, Pill, PrimaryButton } from '@/features/look/ui'
 
-type Slot = { mint: string; name: string; symbol: string; rarity: Rarity; owned: boolean }
+type Slot = { mint: string; name: string; symbol: string; rarity: Rarity; habitat: HabitatId; favorite: boolean; owned: boolean; sighting?: Sighting }
+type Filter = { habitat: HabitatId | null; rarity: Rarity | null; favorites: boolean }
+const RARITIES: Rarity[] = ['Elusive', 'Uncommon', 'Common']
 
 /**
- * The album: what you own as stickers or stamps, and the species out in the wild right now as silhouettes to chase.
+ * The album: what you own as die-cut stickers, and the species out in the wild right now as silhouettes to chase.
  */
 export default function Collect() {
-  const look = useLook()
   const { collection, world, refreshCollection, nextSighting, begin } = useGame()
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
-  useFocusEffect(useCallback(() => { void refreshCollection() }, [refreshCollection]))
+  const [more, setMore] = useState<CollectionItem[]>([])
+  const [page, setPage] = useState(1)
+  const [filter, setFilter] = useState<Filter>({ habitat: null, rarity: null, favorites: false })
+  useFocusEffect(useCallback(() => {
+    flags.set('collectHint', false)
+    void refreshCollection()
+  }, [refreshCollection]))
+
+  const loadMore = async () => {
+    if (!collection?.more || page > 50) return
+    try {
+      const next = await api.collection(page + 1)
+      setMore((items) => [...items, ...next.items.filter((item) => !items.some((have) => have.mint === item.mint))])
+      setPage(page + 1)
+    } catch { /* stays as is; scrolling again retries */ }
+  }
 
   const slots = useMemo<Slot[]>(() => {
-    const owned = (collection?.items ?? []).map((item) => ({ mint: item.mint, name: item.name, symbol: item.symbol, rarity: item.rarity, owned: true }))
+    const items = [...(collection?.items ?? []), ...more.filter((item) => !collection?.items.some((have) => have.mint === item.mint))]
+    const owned: Slot[] = items.map((item) => ({ mint: item.mint, name: item.name, symbol: item.symbol, rarity: item.rarity, habitat: item.habitat,
+      favorite: item.favorite, owned: true }))
     const have = new Set(owned.map((slot) => slot.mint))
-    const missing = (world?.habitats ?? []).flatMap((habitat) => habitat.sightings)
+    const missing: Slot[] = (world?.habitats ?? []).flatMap((habitat) => habitat.sightings)
       .filter((sighting) => sighting.species && !have.has(sighting.mint))
       .filter((sighting, index, all) => all.findIndex((other) => other.mint === sighting.mint) === index)
-      .slice(0, Math.max(9, 15 - owned.length))
-      .map((sighting) => ({ mint: sighting.mint, name: sighting.species!.name, symbol: sighting.species!.symbol, rarity: sighting.rarity, owned: false }))
-    return [...owned, ...missing]
-  }, [collection, world])
+      .map((sighting) => ({ mint: sighting.mint, name: sighting.species!.name, symbol: sighting.species!.symbol, rarity: sighting.rarity,
+        habitat: sighting.habitat, favorite: false, owned: false, sighting }))
+    return [...owned, ...missing].filter((slot) => (!filter.habitat || slot.habitat === filter.habitat)
+      && (!filter.rarity || slot.rarity === filter.rarity) && (!filter.favorites || slot.favorite))
+  }, [collection, more, world, filter])
 
   const collected = collection?.collected ?? 0
   const catalogue = Math.max(collection?.catalogue ?? 0, collected)
@@ -38,13 +57,14 @@ export default function Collect() {
   const gap = 12
   const cell = (width - 40 - gap * (columns - 1)) / columns
   const share = catalogue ? collected / catalogue : 0
-  const start = () => {
-    const sighting = nextSighting()
-    if (sighting) {
-      begin(sighting)
+  const open = (slot: Slot) => {
+    if (slot.owned) router.push(`/species/${slot.mint}`)
+    else if (slot.sighting?.catchable) {
+      begin(slot.sighting)
       router.push('/encounter')
     }
   }
+  const toggle = <K extends keyof Filter>(key: K, value: Filter[K]) => setFilter((current) => ({ ...current, [key]: current[key] === value ? (key === 'favorites' ? false : null) : value }))
 
   return (
     <View style={{ flex: 1, backgroundColor: look.paper }}>
@@ -53,15 +73,14 @@ export default function Collect() {
         keyExtractor={(slot) => slot.mint}
         numColumns={columns}
         columnWrapperStyle={{ gap }}
-        contentContainerStyle={{ paddingTop: insets.top + 16, paddingHorizontal: 20, paddingBottom: 120, gap }}
+        onEndReached={() => void loadMore()}
+        contentContainerStyle={{ paddingTop: insets.top + 16, paddingHorizontal: 20, paddingBottom: 60, gap }}
         ListHeaderComponent={
-          <View style={{ gap: 12, marginBottom: 6 }}>
-            {look.variant === 'A'
-              ? <Display look={look} size={38}>My Album</Display>
-              : <OutlinedTitle lines={['Field Journal']} size={32} fill="#FFFFFF" ink={look.ink} width={width - 40} align="left" />}
-            <View style={{ backgroundColor: look.card, borderWidth: look.outline, borderColor: look.ink, borderRadius: look.radius - 6, padding: 14, gap: 10 }}>
+          <View style={{ gap: 12, marginBottom: 2 }}>
+            <Display size={38}>My Album</Display>
+            <Card style={{ gap: 10 }}>
               <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
-                <Text style={{ fontFamily: look.display, fontSize: 40, color: look.ink, includeFontPadding: false }}>
+                <Text accessibilityLabel={`${collected} of ${catalogue} species found`} style={{ fontFamily: look.display, fontSize: 40, color: look.ink, includeFontPadding: false }}>
                   {collected}<Text style={{ fontSize: 24, color: look.muted }}> / {catalogue}</Text>
                 </Text>
                 <Text style={{ fontFamily: look.textBold, fontSize: 13, color: look.muted, marginBottom: 6 }}>species found</Text>
@@ -69,41 +88,56 @@ export default function Collect() {
               <View style={{ height: 14, borderRadius: 7, borderWidth: 2, borderColor: look.ink, backgroundColor: look.paper, overflow: 'hidden' }}>
                 <View style={{ width: `${Math.max(4, share * 100)}%`, height: '100%', backgroundColor: look.primary }} />
               </View>
-              <Text style={{ fontFamily: look.text, fontSize: 13, color: look.muted }}>Silhouettes are out in the wild right now. Catch them before they swim off.</Text>
-            </View>
+              <Body size={13}>Silhouettes are out in the wild right now. Tap one to go after it.</Body>
+            </Card>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              <Pill label="★ Favourites" selected={filter.favorites} onPress={() => toggle('favorites', true)} color="#FFD23F" />
+              {HABITAT_ORDER.map((id) => (
+                <Pill key={id} label={look.habitats[id].short} selected={filter.habitat === id} onPress={() => toggle('habitat', id)} color={look.habitats[id].color} />
+              ))}
+            </ScrollView>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              {RARITIES.map((rarity) => (
+                <Pill key={rarity} label={rarity} selected={filter.rarity === rarity} onPress={() => toggle('rarity', rarity)} color={look.rarity[rarity].fill} />
+              ))}
+            </ScrollView>
           </View>
         }
-        renderItem={({ item }) => <AlbumSlot look={look} slot={item} size={cell} />}
-        ListFooterComponent={<View style={{ marginTop: 10 }}><PrimaryButton look={look} label="Catch more" onPress={start} /></View>}
+        ListEmptyComponent={
+          <Card style={{ alignItems: 'center', gap: 6 }}>
+            <Text style={{ fontFamily: look.textHeavy, fontSize: 16, color: look.ink }}>{filter.favorites ? 'No favourites yet' : 'Nothing matches'}</Text>
+            <Body size={13} style={{ textAlign: 'center' }}>{filter.favorites ? 'Open a species and tap the star to keep it here.' : 'Try another filter.'}</Body>
+          </Card>
+        }
+        renderItem={({ item }) => <AlbumSlot slot={item} size={cell} onPress={() => open(item)} />}
+        ListFooterComponent={collected === 0 ? (
+          <View style={{ marginTop: 10 }}>
+            <PrimaryButton label="Catch your first" onPress={() => { const s = nextSighting(); if (s) { begin(s); router.push('/encounter') } }} />
+          </View>
+        ) : undefined}
       />
     </View>
   )
 }
 
-function AlbumSlot({ look, slot, size }: { look: Look; slot: Slot; size: number }) {
+function AlbumSlot({ slot, size, onPress }: { slot: Slot; size: number; onPress: () => void }) {
   const creature = useCreature(slot.mint)
   const rarity = look.rarity[slot.rarity]
-  const label = slot.owned ? (slot.symbol.startsWith('$') ? slot.symbol : `$${slot.symbol}`) : '???'
-  if (look.variant === 'B') {
-    return (
-      <View style={{ width: size, alignItems: 'center', gap: 4 }} accessibilityLabel={slot.owned ? `${slot.name}, ${slot.rarity}` : 'Not caught yet'}>
-        <StampBadge size={size} fill={slot.owned ? rarity.fill : '#E6EEDD'} ink={look.ink} empty={!slot.owned}>
-          <CreatureStill creature={creature} size={size * 0.92} mode={slot.owned ? 'plain' : 'silhouette'} silhouette="#9DB59A" />
-        </StampBadge>
-        <Text numberOfLines={1} style={{ fontFamily: look.textHeavy, fontSize: 13, color: slot.owned ? look.ink : look.muted }}>{label}</Text>
-      </View>
-    )
-  }
+  const label = slot.owned ? symbolOf(slot.symbol) : '???'
+  const catchable = !slot.owned && slot.sighting?.catchable
   return (
-    <View style={{ width: size, height: size * 1.22, borderRadius: 18, backgroundColor: slot.owned ? look.card : 'rgba(255,255,255,0.45)',
-      borderWidth: slot.owned ? look.outline : 2, borderColor: slot.owned ? look.ink : '#D8C3A3', borderStyle: slot.owned ? 'solid' : 'dashed',
-      alignItems: 'center', justifyContent: 'center', overflow: 'visible' }}
-      accessibilityLabel={slot.owned ? `${slot.name}, ${slot.rarity}` : 'Not caught yet'}>
+    <Pressable onPress={onPress} accessibilityRole="button"
+      accessibilityLabel={slot.owned ? `${slot.name}, ${symbolOf(slot.symbol)}, ${slot.rarity}${slot.favorite ? ', favourite' : ''}` : `Not caught yet, out in ${look.habitats[slot.habitat].label}`}
+      style={{ width: size, height: size * 1.22, borderRadius: 18, backgroundColor: slot.owned ? look.card : 'rgba(255,255,255,0.45)',
+        borderWidth: slot.owned ? look.outline : 2, borderColor: slot.owned ? look.ink : '#D8C3A3', borderStyle: slot.owned ? 'solid' : 'dashed',
+        alignItems: 'center', justifyContent: 'center', overflow: 'visible' }}>
       <CreatureStill creature={creature} size={size * 0.98} mode={slot.owned ? 'sticker' : 'silhouette'} sheen={slot.owned ? rarity.sheen : []} silhouette="#E2CFAF" />
       <View style={{ position: 'absolute', bottom: 8, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
         {slot.owned ? <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: rarity.fill, borderWidth: 1.5, borderColor: look.ink }} /> : null}
         <Text numberOfLines={1} style={{ fontFamily: look.textHeavy, fontSize: 13, color: slot.owned ? look.ink : '#B89F7C', maxWidth: size - 26 }}>{label}</Text>
       </View>
-    </View>
+      {slot.favorite ? <Ionicons name="star" size={20} color="#FFC21A" style={{ position: 'absolute', top: 6, right: 6 }} /> : null}
+      {catchable ? <View style={{ position: 'absolute', top: 6, left: 6, width: 10, height: 10, borderRadius: 5, backgroundColor: look.habitats[slot.habitat].color, borderWidth: 1.5, borderColor: look.ink }} /> : null}
+    </Pressable>
   )
 }

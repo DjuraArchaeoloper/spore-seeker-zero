@@ -2,18 +2,21 @@ import * as SecureStore from 'expo-secure-store'
 
 /**
  * Client for the WILD native API (apps/wild/docs/MOBILE_API.md). The bearer token lives only in expo-secure-store
- * (Android Keystore). The CoinGecko key never reaches the app: all market data comes through the WILD server.
+ * (Android Keystore). The CoinGecko and Helius keys never reach the app: all market data comes through the WILD server.
  */
 export const API_URL = (process.env.EXPO_PUBLIC_WILD_API_URL ?? '').replace(/\/$/, '')
 const TOKEN_KEY = 'spor-wild.mobile-token.v1'
+const TIMEOUT_MS = 15_000
 
 export type Rarity = 'Elusive' | 'Uncommon' | 'Common' | 'Unclassified'
 export type HabitatId = 'shoals' | 'reef' | 'storm' | 'deep'
 export type Attribution = { text: string; url: string }
 export type Observation = {
   observedAt: string
-  swaps24h: number | null
-  liquidityUsd: number | null
+  swaps24h?: number | null
+  transactions24h?: number | null
+  liquidityUsd?: number | null
+  reserveUsd?: number | null
   volume24hUsd: number | null
   priceMovement24hPct: number | null
   poolAgeDays: number
@@ -28,6 +31,7 @@ export type SpeciesView = {
   observation: Observation | null
   fact: { text: string; observedAt: string; source: string } | null
 }
+export type HabitatInfo = { id: HabitatId; name: string; short: string; color: string; plain: string; summary: string }
 export type Sighting = {
   mint: string
   habitat: HabitatId
@@ -38,12 +42,7 @@ export type Sighting = {
   weekly: boolean
   catchable: boolean
 }
-export type Habitat = {
-  id: HabitatId
-  name: string
-  short: string
-  color: string
-  summary: string
+export type Habitat = HabitatInfo & {
   status: 'live' | 'cached' | 'stale' | 'unavailable'
   observedAt: string | null
   lastSeenAt: string | null
@@ -62,6 +61,8 @@ export type World = { servedAt: string; habitats: Habitat[]; progress: Progress;
 export type Grant = { grant: string; habitat: HabitatId; mint: string; expiresAt: string; minHoldMs: number; species: SpeciesView | null }
 export type Catch = {
   species: SpeciesView
+  rarityWords: string
+  source: 'habitat' | 'scan'
   newCollection: boolean
   newDiscovery: boolean
   worldFirst: boolean
@@ -70,8 +71,55 @@ export type Catch = {
   progress: Progress
   attribution: Attribution
 }
-export type CollectionItem = SpeciesView & { collectedAt: string; first: boolean }
+export type CollectionItem = SpeciesView & { collectedAt: string; first: boolean; habitat: HabitatId; favorite: boolean }
 export type Collection = { page: number; more: boolean; catalogue: number; collected: number; items: CollectionItem[]; attribution: Attribution }
+export type Historical = { from: string; through: string; volumeUsd: number; movementPct: number; bars: number }
+export type SpeciesDetail = {
+  species: SpeciesView
+  rarityWords: string
+  habitat: HabitatInfo | null
+  firstDiscovery: { handle: string | null; habitat: HabitatId; discoveredAt: string } | null
+  evolution: { current: Observation | null; earlier: Observation | null; historical: Historical | null }
+  collected: boolean
+  sinceCaught: { caughtAt: string; atCatch: Observation | null; current: Observation | null; change: unknown } | null
+  attribution: Attribution
+}
+export type ScanResult =
+  | ({ status: 'found'; source: 'address' | 'solana-pay'; habitatInfo: HabitatInfo } & Grant)
+  | { status: 'unsupported'; mint: string; message: string }
+  | { status: 'coming-soon'; message: string }
+  | { status: 'refused'; reason: string; message: string }
+export type SignInPayload = {
+  domain: string; statement: string; uri: string; version: '1'; chainId: 'solana:devnet' | 'solana:mainnet'
+  nonce: string; issuedAt: string; expirationTime: string; address?: string
+}
+export type Challenge = { purpose: 'link' | 'unlink'; payload: SignInPayload; message: string | null }
+export type SignatureBody = { nonce: string; method: 'signIn' | 'signMessage'; address: string; signedMessage: string; signature: string }
+export type LinkOutcome =
+  | { outcome: 'linked'; wallet: string }
+  | { outcome: 'restored'; wallet: string; collected: number; token: string; expiresAt: string }
+  | { outcome: 'conflict'; wallet: string; collected: number; ticket: string }
+  | { outcome: 'unlinked'; wallet: string }
+export type Companion = { organismNumber: number; generation: number; genome: string; coreAsset: string; bornAt: string | null }
+export type Me = {
+  explorer: { handle: string | null; collected: number; firsts: number }
+  wallet: { address: string; linkedAt: string } | null
+  seeker: { verified: boolean; sgtMint: string | null } | null
+  companion: Companion | null
+  perksStatus: 'ok' | 'unavailable' | null
+}
+export type BoardRow = { handle: string; finds: number; firsts: number; habitats: number; routes: number; score: number; place: number; you: boolean }
+export type Target = { mint: string; name?: string; symbol?: string; caught: boolean }
+export type Compete = {
+  progress: Progress
+  daily: { habitat: HabitatInfo; goal: number; seen: string[]; targets: Target[] }
+  weekly: { week: string; endsAt: string; goal: number; completed: number; targets: (Target & { habitat: HabitatInfo })[] }
+  boards: { global: BoardRow[]; weekly: BoardRow[] }
+  achievements: { name: string; detail: string; earned: boolean }[]
+  catalogue: { habitat: HabitatInfo; caught: number }[]
+  saved: boolean
+  attribution: Attribution
+}
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
@@ -79,20 +127,49 @@ export class ApiError extends Error {
   }
 }
 
+/** True when the request never reached WILD (no network, DNS, timeout), as opposed to WILD answering with an error. */
+export const isOffline = (error: unknown) => error instanceof ApiError && (error.code === 'offline' || error.code === 'timeout')
+
 let token: string | null | undefined
+const sessionListeners = new Set<(reason: 'expired') => void>()
+
+/** Called when a stored token stopped working and a fresh guest explorer replaced it. */
+export function onSessionReplaced(listener: (reason: 'expired') => void) {
+  sessionListeners.add(listener)
+  return () => { sessionListeners.delete(listener) }
+}
 
 async function storedToken() {
   if (token === undefined) token = await SecureStore.getItemAsync(TOKEN_KEY)
   return token
 }
 
+/** After a wallet restore or switch, this device plays as the wallet's explorer. */
+export async function adoptToken(next: string) {
+  token = next
+  await SecureStore.setItemAsync(TOKEN_KEY, next)
+}
+
+async function call(url: string, init: RequestInit) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  try {
+    return await fetch(url, { ...init, signal: controller.signal })
+  } catch (error) {
+    const aborted = error instanceof Error && error.name === 'AbortError'
+    throw new ApiError(0, aborted ? 'timeout' : 'offline',
+      aborted ? 'The wild is slow to answer. Check your connection and try again.' : "You're offline. Check your connection and try again.")
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function startGuest() {
-  const response = await fetch(`${API_URL}/api/mobile/v1/session/guest`, { method: 'POST' })
-  const body = await response.json()
+  const response = await call(`${API_URL}/api/mobile/v1/session/guest`, { method: 'POST' })
+  const body = await response.json().catch(() => null)
   if (!response.ok) throw new ApiError(response.status, body?.error?.code ?? 'unavailable', body?.error?.message ?? 'WILD is unavailable.')
-  token = body.token as string
-  await SecureStore.setItemAsync(TOKEN_KEY, token)
-  return token
+  await adoptToken(body.token as string)
+  return body.token as string
 }
 
 /** A guest explorer is created on first use; no wallet or account is needed to play. */
@@ -103,7 +180,7 @@ export async function ensureSession() {
 async function request<T>(path: string, init: { method?: string; body?: unknown } = {}, retried = false): Promise<T> {
   if (!API_URL) throw new ApiError(0, 'not_configured', 'EXPO_PUBLIC_WILD_API_URL is not set.')
   const bearer = await ensureSession()
-  const response = await fetch(`${API_URL}/api/mobile/v1/${path}`, {
+  const response = await call(`${API_URL}/api/mobile/v1/${path}`, {
     method: init.method ?? 'GET',
     headers: {
       authorization: `Bearer ${bearer}`,
@@ -113,13 +190,18 @@ async function request<T>(path: string, init: { method?: string; body?: unknown 
   })
   const body = await response.json().catch(() => null)
   if (response.status === 401 && !retried) {
-    // The stored token expired or was revoked: start a fresh guest explorer once.
+    // The stored token expired or was revoked: start a fresh guest explorer once, and say so (a saved collection
+    // comes back by signing in with its wallet).
     token = null
     await SecureStore.deleteItemAsync(TOKEN_KEY)
     await startGuest()
+    sessionListeners.forEach((listener) => listener('expired'))
     return request<T>(path, init, true)
   }
-  if (!response.ok) throw new ApiError(response.status, body?.error?.code ?? 'unavailable', body?.error?.message ?? 'WILD is unavailable.')
+  if (!response.ok) {
+    if (path === 'scan/resolve' && response.status === 422 && body?.status === 'refused') return body as T
+    throw new ApiError(response.status, body?.error?.code ?? 'unavailable', body?.error?.message ?? 'WILD is unavailable.')
+  }
   return body as T
 }
 
@@ -128,4 +210,12 @@ export const api = {
   grant: (habitat: HabitatId, mint: string) => request<Grant>('encounter/grant', { method: 'POST', body: { habitat, mint } }),
   capture: (grant: string) => request<Catch>('encounter/capture', { method: 'POST', body: { grant } }),
   collection: (page = 1) => request<Collection>(`collection?page=${page}`),
+  species: (mint: string) => request<SpeciesDetail>(`species/${mint}`),
+  favorite: (mint: string, favorite: boolean) => request<{ mint: string; favorite: boolean }>('collection/favorite', { method: 'POST', body: { mint, favorite } }),
+  scan: (payload: string) => request<ScanResult>('scan/resolve', { method: 'POST', body: { payload } }),
+  challenge: (purpose: 'link' | 'unlink', address?: string) => request<Challenge>('auth/challenge', { method: 'POST', body: { purpose, address } }),
+  verify: (body: SignatureBody) => request<LinkOutcome>('auth/verify', { method: 'POST', body }),
+  switchTo: (ticket: string) => request<{ wallet: string; token: string; expiresAt: string }>('auth/switch', { method: 'POST', body: { ticket } }),
+  me: () => request<Me>('me'),
+  compete: () => request<Compete>('compete'),
 }

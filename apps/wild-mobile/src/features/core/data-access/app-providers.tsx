@@ -10,7 +10,8 @@ import { ClusterProvider, useAppCluster } from '@/features/cluster/data-access/c
 import { createClusterProps } from '@/features/cluster/data-access/create-cluster-props'
 import { ShellUiThemeStatusBar } from '@/features/shell/ui/shell-ui-theme-status-bar'
 
-const identity: AppIdentity = { name: 'SPØR WILD', uri: 'https://sporseekerzero.fun', icon: 'favicon.ico' }
+// The wallet shows this identity; its domain matches the Sign In With Solana domain the WILD server issues.
+const identity: AppIdentity = { name: 'SPØR WILD', uri: 'https://spor-wild.vercel.app', icon: 'favicon.ico' }
 const queryClient = new QueryClient()
 const clusterConfig = createClusterProps()
 

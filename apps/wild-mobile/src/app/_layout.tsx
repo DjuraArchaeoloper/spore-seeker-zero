@@ -9,33 +9,29 @@ import { GameProvider } from '@/features/game/game-provider'
 
 void SplashScreen.preventAutoHideAsync()
 
-/* eslint-disable @typescript-eslint/no-require-imports */
 const fonts = {
   Baloo2_800ExtraBold: require('../../assets/fonts/Baloo2_800ExtraBold.ttf'),
   Baloo2_700Bold: require('../../assets/fonts/Baloo2_700Bold.ttf'),
   Nunito_600SemiBold: require('../../assets/fonts/Nunito_600SemiBold.ttf'),
   Nunito_700Bold: require('../../assets/fonts/Nunito_700Bold.ttf'),
   Nunito_800ExtraBold: require('../../assets/fonts/Nunito_800ExtraBold.ttf'),
-  TitanOne_400Regular: require('../../assets/fonts/TitanOne_400Regular.ttf'),
-  Rubik_500Medium: require('../../assets/fonts/Rubik_500Medium.ttf'),
-  Rubik_700Bold: require('../../assets/fonts/Rubik_700Bold.ttf'),
-  Rubik_800ExtraBold: require('../../assets/fonts/Rubik_800ExtraBold.ttf'),
 }
-/* eslint-enable @typescript-eslint/no-require-imports */
 
 export default function Layout() {
-  const [loaded] = useFonts(fonts)
+  const [loaded, failed] = useFonts(fonts)
   useEffect(() => {
-    if (loaded) void SplashScreen.hideAsync()
-  }, [loaded])
+    if (loaded || failed) void SplashScreen.hideAsync()
+  }, [loaded, failed])
   return (
     <AppProviders>
       <GameProvider>
-        {loaded ? (
+        {loaded || failed ? (
           <Stack screenOptions={{ headerShown: false, animation: 'fade_from_bottom' }}>
+            <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
             <Stack.Screen name="encounter" options={{ animation: 'fade', gestureEnabled: false }} />
-            <Stack.Screen name="reveal" options={{ animation: 'fade', gestureEnabled: false }} />
-            <Stack.Screen name="scan" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="scan" options={{ animation: 'slide_from_bottom' }} />
+            <Stack.Screen name="species/[mint]" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="save" options={{ presentation: 'transparentModal', animation: 'fade' }} />
             <Stack.Screen name="wallet" options={{ headerShown: false }} />
             <Stack.Screen name="tools" options={{ headerShown: false }} />
             <Stack.Screen name="settings" options={{ headerShown: false }} />
