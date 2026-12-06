@@ -83,6 +83,15 @@ async function refreshReadings(tracked: { pool: string; mint: string }[]) {
   });
 }
 
+async function providerJobNow(job: string, tracked: { pool: string; mint: string }[]) {
+  await providerJob(job, 0, async (get) => {
+    const expected = new Map(tracked.map(({ pool, mint }) => [pool, mint]));
+    const data = await get(`/networks/solana/pools/multi/${[...expected.keys()].join(",")}`);
+    const now = Date.now();
+    await (await getStore()).saveObservations(parsePoolObservations(data, expected, new Date(now).toISOString()), now);
+  });
+}
+
 export async function refreshCollection(id: string) {
   const store = await getStore();
   await refreshReadings(await store.trackedCollection(id, Date.now()));
@@ -126,13 +135,20 @@ export async function prewarm() {
   const started = Date.now();
   const before = await Promise.all(HABITAT_IDS.map((habitat) => store.survey(habitat, started)));
   await Promise.all(before.map((survey) => survey.status === "live" ? undefined : surveyJob(survey.habitat)));
-  await refreshReadings(await store.stalePinned(Date.now()));
+  // Refresh every collected species (then the rest) in batches of 20 pools, so nothing a player holds goes past 24 h.
+  for (let batch = 0; batch < 12; batch++) {
+    const stale = await store.stalePinned(Date.now());
+    if (!stale.length) break;
+    ongoing.delete("observations");
+    await providerJobNow("observations:" + batch, stale);
+  }
+  const purged = await store.purgeExpired(Date.now());
   const now = Date.now();
   const surveys = await Promise.all(HABITAT_IDS.map((habitat) => store.survey(habitat, now)));
   for (const survey of surveys) await store.ensureDaily(survey, now);
   await store.ensureWeekly(now);
   return {
-    durationMs: Date.now() - started,
+    durationMs: Date.now() - started, purgedObservations: purged,
     habitats: surveys.map(({ habitat, status, observedAt, signals }) => ({ habitat, status, observedAt, sightings: signals.length })),
   };
 }

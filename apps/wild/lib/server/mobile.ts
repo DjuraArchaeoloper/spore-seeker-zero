@@ -3,7 +3,7 @@ import { observationNote } from "../play.ts";
 import { asRecord, genomeForMint } from "../species.ts";
 import { log } from "./log.ts";
 import { clientAddress, networkBucket } from "./security.ts";
-import { getStore, StoreError, type WildStore } from "./store.ts";
+import { getStore, MARKET_DATA_MAX_AGE, StoreError, type WildStore } from "./store.ts";
 
 /**
  * Native client API helpers. Bearer tokens travel only in the Authorization header: they are never cookies, so the
@@ -75,15 +75,23 @@ export function failure(error: unknown) {
 }
 
 /** The public face of a species: canonical identity from the mint, display data from CoinGecko observations. */
-export function speciesView(detail: CatalogueSpecies, habitat?: Habitat) {
-  const { species, observation } = detail;
+const fresh = (observedAt: string | null | undefined, now: number) =>
+  Boolean(observedAt) && now - Date.parse(observedAt!) < MARKET_DATA_MAX_AGE;
+
+/**
+ * The public face of a species. Identity (mint, genome, name, symbol) is always present; market readings and anything
+ * derived from them (rarity, the fact) only while the CoinGecko observation is under 24 h old (API Terms s.6.1).
+ */
+export function speciesView(detail: CatalogueSpecies, habitat?: Habitat, now = Date.now()) {
+  const { species } = detail;
+  const observation = detail.observation && fresh(detail.observation.observedAt, now) ? detail.observation : null;
   return {
     mint: species.mint,
     genome: genomeForMint(species.mint),
     name: species.name,
     symbol: species.symbol,
     pool: species.pool,
-    rarity: rarity(species.swaps24h),
+    rarity: rarity(observation ? observation.transactions24h : null),
     observation: observation ? {
       observedAt: observation.observedAt,
       swaps24h: observation.transactions24h,
@@ -100,12 +108,13 @@ export function speciesView(detail: CatalogueSpecies, habitat?: Habitat) {
 }
 
 export function sightingView(signal: Signal, habitat: Habitat, detail: CatalogueSpecies | undefined,
-  flags: { collected: boolean; daily: boolean; weekly: boolean; catchable: boolean }) {
+  flags: { collected: boolean; daily: boolean; weekly: boolean; catchable: boolean }, surveyedAt: string | null, now = Date.now()) {
+  const current = fresh(surveyedAt, now);
   return {
     mint: signal.mint, habitat,
-    rarity: rarity(signal.swaps),
-    signal: { ageDays: signal.ageDays, priceMovement24hPct: signal.movement, swaps24h: signal.swaps },
-    species: detail ? speciesView(detail, habitat) : null,
+    rarity: rarity(current ? signal.swaps : null),
+    signal: current ? { ageDays: signal.ageDays, priceMovement24hPct: signal.movement, swaps24h: signal.swaps } : null,
+    species: detail ? speciesView(detail, habitat, now) : null,
     ...flags,
   };
 }

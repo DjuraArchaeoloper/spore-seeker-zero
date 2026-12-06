@@ -17,6 +17,10 @@ import type { Species } from "../species.ts";
 
 export const SURVEY_TTL = FRESH_FOR;
 export const SURVEY_MAX_AGE = DAY;
+/** CoinGecko API Terms s.6.1: cached data is refreshed at least every 24 h. Market data older than this is never shown. */
+export const MARKET_DATA_MAX_AGE = DAY;
+/** Raw readings are kept only as long as the "changes since you caught it" comparison needs them. */
+export const OBSERVATION_RETENTION = WEEK;
 export const SESSION_SECONDS = 30 * 24 * 3600;
 export const MOBILE_TOKEN_SECONDS = 90 * 24 * 3600;
 /** A grant lives long enough to play the hold-to-catch, and no longer. */
@@ -344,10 +348,10 @@ export async function openStore(target: string, authToken?: string) {
       JSON.stringify(observation), now, mint, now);
     await run(x, "INSERT OR IGNORE INTO observations VALUES (?, ?, ?)", mint, now, JSON.stringify(observation));
     await run(x, `
-      DELETE FROM observations WHERE mint = ? AND observed_at < (
+      DELETE FROM observations WHERE mint = ? AND (observed_at < ? OR observed_at < (
         SELECT observed_at FROM observations WHERE mint = ? ORDER BY observed_at DESC LIMIT 1 OFFSET 95
-      )
-    `, mint, mint);
+      ))
+    `, mint, now - OBSERVATION_RETENTION, mint);
   }
 
   async function survey(habitat: Habitat, now: number, x: Exec = db): Promise<Survey> {
@@ -821,12 +825,15 @@ export async function openStore(target: string, authToken?: string) {
     async logout(token: string | undefined) {
       if (token && tokenPattern.test(token)) await transaction((tx) => run(tx, "DELETE FROM sessions WHERE hash = ?", digest(token)));
     },
-    async evolution(mint: string): Promise<Evolution> {
-      const row = await one<{ current_observation: string | null; current_at: number | null; historical: string | null }>(db,
-        "SELECT current_observation, current_at, historical FROM registry WHERE mint = ?", mint);
-      const current = typeof row?.current_observation === "string" ? JSON.parse(row.current_observation) as HabitatObservation : null;
-      const historical = typeof row?.historical === "string" ? JSON.parse(row.historical) as Historical : null;
-      const earlier = typeof row?.current_at === "number" ? (await one<{ data: string }>(db, `
+    async evolution(mint: string, now = Date.now()): Promise<Evolution> {
+      const row = await one<{ current_observation: string | null; current_at: number | null; historical: string | null; historical_at: number | null }>(db,
+        "SELECT current_observation, current_at, historical, historical_at FROM registry WHERE mint = ?", mint);
+      // Nothing older than 24 h is served (CoinGecko API Terms s.6.1).
+      const currentFresh = typeof row?.current_at === "number" && now - row.current_at < MARKET_DATA_MAX_AGE;
+      const current = currentFresh && typeof row?.current_observation === "string" ? JSON.parse(row.current_observation) as HabitatObservation : null;
+      const historical = typeof row?.historical === "string" && typeof row.historical_at === "number" && now - row.historical_at < MARKET_DATA_MAX_AGE
+        ? JSON.parse(row.historical) as Historical : null;
+      const earlier = currentFresh && typeof row?.current_at === "number" ? (await one<{ data: string }>(db, `
         SELECT data FROM observations WHERE mint = ? AND observed_at <= ? ORDER BY observed_at DESC LIMIT 1
       `, mint, row.current_at - SURVEY_TTL))?.data : undefined;
       return { current, earlier: typeof earlier === "string" ? JSON.parse(earlier) as HabitatObservation : null, historical };
@@ -837,6 +844,10 @@ export async function openStore(target: string, authToken?: string) {
         WHERE (s.current_at IS NULL OR s.current_at < ?) AND (s.mint = ? OR EXISTS (SELECT 1 FROM discoveries WHERE mint = s.mint))
         ORDER BY (s.mint = ?) DESC, s.current_at LIMIT 20
       `, now - SURVEY_TTL, preferred, preferred);
+    },
+    /** Retention sweep run by the daily prewarm: raw readings past the comparison window are deleted. */
+    purgeExpired(now: number) {
+      return transaction((tx) => run(tx, "DELETE FROM observations WHERE observed_at < ?", now - OBSERVATION_RETENTION));
     },
     /** Pinned pools whose readings are oldest, across the whole registry, for the scheduled refresh. */
     stalePinned(now: number, limit = 20) {

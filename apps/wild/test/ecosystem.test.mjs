@@ -105,11 +105,14 @@ if (!isMainThread) {
       const then = now + SURVEY_TTL + 1;
       const updated = { ...observation, transactions24h: 1800, priceMovement24hPct: -45, observedAt: new Date(then).toISOString() };
       await store.saveObservations(new Map([[mint, updated]]), then);
-      assert.deepEqual((await store.evolution(mint)).earlier, observation);
-      assert.deepEqual((await store.evolution(mint)).current, updated);
+      assert.deepEqual((await store.evolution(mint, then)).earlier, observation);
+      assert.deepEqual((await store.evolution(mint, then)).current, updated);
       await store.saveObservations(new Map(), then + 1000);
-      assert.deepEqual((await store.evolution(mint)).current, updated);
+      assert.deepEqual((await store.evolution(mint, then + 1000)).current, updated);
       assert.equal(genomeForMint((await store.species(mint)).species.mint), initial);
+      // CoinGecko API Terms s.6.1: past 24 h no market reading is served.
+      assert.equal((await store.evolution(mint, then + 86_400_000)).current, null);
+      assert.equal((await store.evolution(mint, then + 86_400_000)).earlier, null);
     } finally { store.close(); }
   });
 

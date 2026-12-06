@@ -186,13 +186,13 @@ test("bearer tokens are separate from browser sessions and can be revoked", asyn
   assert.equal((await json(await call(api.grant, "encounter/grant", { method: "POST", token, body: { habitat: "reef", mint: mintA } }))).status, 401);
 });
 
-test("an old world still shows what was last seen, uncatchable and dated, instead of an empty habitat", async () => {
+test("past 24 hours a habitat shows only when it was last seen, never stale CoinGecko data", async () => {
   const store = await getStore();
   const old = Date.now() - 2 * 86_400_000;
   await store.saveSurvey("shoals", [reading(mintA, old)], old);
   const { body } = await json(await call(api.world, "world", { address: nextIp() }));
   const shoals = body.habitats.find((habitat) => habitat.id === "shoals");
-  assert.equal(shoals.status, "stale");
+  assert.equal(shoals.status, "unavailable");
   assert.equal(shoals.lastSeenAt, new Date(old).toISOString());
-  assert.equal(shoals.sightings[0].catchable, false);
+  assert.deepEqual(shoals.sightings, []);
 });

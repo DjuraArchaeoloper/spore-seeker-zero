@@ -136,7 +136,7 @@ test("collection observations surface significant changes and preserve known rea
     assert.equal((await store.collectionWatch(id, then + FRESH_FOR)).status, "cached");
     assert.equal((await store.collectionWatch(id, then + DAY)).status, "unavailable");
     assert.deepEqual((await store.collectionWatch(id, then + DAY)).changes, []);
-    assert.deepEqual((await store.evolution(mint(0))).current, updated);
+    assert.deepEqual((await store.evolution(mint(0), then)).current, updated);
     assert.equal(significantChange(observed(then, { transactions24h: null }), observed(now)), null);
     assert.equal(significantChange(observed(now, { transactions24h: 300 }), observed(now)), null);
     assert.equal(readingStatus(updated.observedAt, then - 1), "unavailable");

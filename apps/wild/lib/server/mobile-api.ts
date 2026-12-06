@@ -56,27 +56,23 @@ export async function world(request: Request, defer?: Defer) {
     for (const survey of surveys) {
       const habitat: Habitat = survey.habitat;
       const offer = await habitatOffer(store, survey, now);
-      let status: "live" | "cached" | "stale" | "unavailable" = offer.status;
-      let observedAt = offer.observedAt;
-      let signals = offer.signals;
-      let catchable = true;
-      if (!signals.length) {
-        const last = await store.lastSurvey(habitat);
-        if (last?.signals.length) {
-          status = "stale"; observedAt = last.observedAt; signals = last.signals; catchable = false;
-        }
-      }
+      const status: "live" | "cached" | "unavailable" = offer.status;
+      const observedAt = offer.observedAt;
+      const signals = offer.signals;
+      const catchable = true;
+      // Past 24 h nothing from CoinGecko is shown (API Terms s.6.1); the habitat only says when it was last seen.
+      const lastSeenAt = signals.length ? null : (await store.lastSurvey(habitat))?.observedAt ?? null;
       const mints = signals.map(({ mint }) => mint);
       const details = await store.speciesMany(mints);
       const collected = new Set(await store.collectedMints(actor?.id, mints));
       const dailyMints = new Set(offer.expedition?.habitat === habitat ? offer.expedition.signals.map(({ mint }) => mint) : []);
       habitats.push({
-        ...habitatInfo(habitat), status, observedAt, lastSeenAt: status === "stale" ? observedAt : null,
+        ...habitatInfo(habitat), status, observedAt, lastSeenAt,
         daily: expeditionHabitat(now) === habitat,
         sightings: signals.map((signal) => sightingView(signal, habitat, details.get(signal.mint), {
           collected: collected.has(signal.mint), daily: dailyMints.has(signal.mint),
           weekly: offer.weeklyTarget?.mint === signal.mint, catchable,
-        })),
+        }, observedAt, now)),
       });
     }
     return reply({
