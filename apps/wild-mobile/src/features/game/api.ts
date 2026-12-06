@@ -150,13 +150,29 @@ export async function adoptToken(next: string) {
   await SecureStore.setItemAsync(TOKEN_KEY, next)
 }
 
+/**
+ * A request that fails before any response (not a timeout) is retried once after a short pause: coming back from
+ * the wallet app, Android often hands fetch a pooled connection the network already dropped, and a POST on it fails
+ * at once instead of being retried by the HTTP client.
+ */
 async function call(url: string, init: RequestInit) {
+  try {
+    return await attempt(url, init)
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.code !== 'offline') throw error
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    return attempt(url, init)
+  }
+}
+
+async function attempt(url: string, init: RequestInit) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
   try {
     return await fetch(url, { ...init, signal: controller.signal })
   } catch (error) {
     const aborted = error instanceof Error && error.name === 'AbortError'
+    console.warn('[wild-api] request failed before a response', url.replace(API_URL, ''), error instanceof Error ? error.message : String(error))
     throw new ApiError(0, aborted ? 'timeout' : 'offline',
       aborted ? 'The wild is slow to answer. Check your connection and try again.' : "You're offline. Check your connection and try again.")
   } finally {
@@ -197,7 +213,8 @@ async function request<T>(path: string, init: { method?: string; body?: unknown 
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   })
   const body = await response.json().catch(() => null)
-  if (response.status === 401 && !retried) {
+  // Only an unusable token means the session ended. Other 401s (a wallet signature that doesn't verify) are answers.
+  if (response.status === 401 && !retried && (!body?.error?.code || body.error.code === 'unauthorized')) {
     // The stored token expired or was revoked: start a fresh guest explorer once, and say so (a saved collection
     // comes back by signing in with its wallet).
     // Only the first of several parallel 401s replaces the token; the others reuse the replacement.

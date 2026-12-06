@@ -37,11 +37,18 @@ export async function signChallenge(wallet: Wallet, purpose: 'link' | 'unlink'):
   const challenge: Challenge = await api.challenge(purpose)
   try {
     const result = await wallet.signIn(challenge.payload)
-    return {
-      nonce: challenge.payload.nonce, method: 'signIn', address: result.account.address,
-      signedMessage: base64(result.signedMessage), signature: base64(result.signature),
+    // Wallets without native SIWS go through the MWA protocol's own fallback, which can hand back the signed text in
+    // an encoding wallet-ui decodes wrongly. Use the result only if it really is our message; else sign it explicitly.
+    const text = new TextDecoder().decode(result.signedMessage)
+    if (text.includes(`Nonce: ${challenge.payload.nonce}`) && text.startsWith(`${challenge.payload.domain} wants you to sign in`)) {
+      return {
+        nonce: challenge.payload.nonce, method: 'signIn', address: result.account.address,
+        signedMessage: base64(result.signedMessage), signature: base64(result.signature),
+      }
     }
+    console.warn('[wild-wallet] sign-in result is not the issued message; signing it explicitly')
   } catch (error) {
+    console.warn('[wild-wallet] sign-in did not complete', field(error, 'code'), error instanceof Error ? error.message : String(error))
     if (walletProblem(error) !== 'failed') throw error
   }
   const account = await wallet.connect()

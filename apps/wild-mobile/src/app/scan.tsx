@@ -186,10 +186,10 @@ function SomethingInTheWater({ width, height }: { width: number; height: number 
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const water = useAnimatedStyle(() => ({ transform: [{ translateY: (1 - flood.value) * height }] }))
   const size = Math.max(width, height)
-  const ring = (i: number) => ({ opacity: 1 - ripples[i].value, transform: [{ scale: 0.1 + ripples[i].value * 1.2 }] })
-  const r0 = useAnimatedStyle(() => ring(0))
-  const r1 = useAnimatedStyle(() => ring(1))
-  const r2 = useAnimatedStyle(() => ring(2))
+  const [a, b, c] = ripples
+  const r0 = useAnimatedStyle(() => ({ opacity: 1 - a.value, transform: [{ scale: 0.1 + a.value * 1.2 }] }))
+  const r1 = useAnimatedStyle(() => ({ opacity: 1 - b.value, transform: [{ scale: 0.1 + b.value * 1.2 }] }))
+  const r2 = useAnimatedStyle(() => ({ opacity: 1 - c.value, transform: [{ scale: 0.1 + c.value * 1.2 }] }))
   return (
     <Animated.View accessibilityLiveRegion="assertive" style={[{ position: 'absolute', width, height, backgroundColor: '#3E8BFF', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }, water]}>
       {[r0, r1, r2].map((style, i) => (

@@ -1,7 +1,7 @@
 import { Canvas, Circle, LinearGradient, Path, Rect, Skia, vec } from '@shopify/react-native-skia'
 import * as Haptics from 'expo-haptics'
 import { useEffect, useMemo, type ReactNode } from 'react'
-import { Linking, Pressable, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
+import { Dimensions, Linking, Pressable, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated'
 import { ATTRIBUTION_TEXT, ATTRIBUTION_URL, look } from './tokens'
 import { useFocused } from './use-focused'
@@ -148,7 +148,9 @@ export function useThrob(active: boolean) {
 }
 
 /** The sunlit world behind every screen: flat, saturated paper cut-outs (sun, two hills in the habitat colour). */
-export function Backdrop({ width, height, accent, horizon = 0.62 }: { width: number; height: number; accent: string; horizon?: number }) {
+export function Backdrop({ width, height: windowHeight, accent, horizon = 0.62 }: { width: number; height: number; accent: string; horizon?: number }) {
+  // Edge to edge: the window height stops above the gesture bar, so paint down to the physical screen edge.
+  const height = Math.max(windowHeight, Dimensions.get('screen').height)
   const focused = useFocused()
   const hills = useMemo(() => {
     const y = height * horizon

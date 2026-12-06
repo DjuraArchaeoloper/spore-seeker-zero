@@ -77,7 +77,8 @@ export default function PlayLayout() {
       <Tabs.Screen name="collect" />
       <Tabs.Screen name="compete" />
       <Tabs.Screen name="me" />
-      <Tabs.Screen name="reveal" options={{ href: null }} />
+      {/* Not in the bar (GameTabs draws only the four tabs). `href: null` would make it unreachable in this router. */}
+      <Tabs.Screen name="reveal" />
     </Tabs>
   )
 }

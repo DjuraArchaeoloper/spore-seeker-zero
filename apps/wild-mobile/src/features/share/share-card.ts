@@ -93,7 +93,8 @@ export async function renderShareCard(card: ShareCard) {
   center(chip, chipFont, 1112, rarity.ink)
 
   center('SPØR WILD  ·  every token is a creature', Skia.Font(display, 42), H - 84, look.ink)
-  center("Collecting doesn't buy or own the token. Rarity: data provided by CoinGecko.", Skia.Font(text, 24), H - 40, look.muted)
+  const notice = "Collecting doesn't buy or own the token. Rarity: data provided by CoinGecko."
+  center(notice, fit(notice, text, 24, W - 120), H - 40, look.muted)
 
   const bytes = surface.makeImageSnapshot().encodeToBytes(ImageFormat.PNG, 100)
   const file = new File(Paths.cache, `spor-wild-${card.creature.mint.slice(0, 8)}.png`)

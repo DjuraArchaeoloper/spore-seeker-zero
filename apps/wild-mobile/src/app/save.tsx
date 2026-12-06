@@ -39,6 +39,7 @@ export default function Save() {
     await Promise.all([refreshMe(), refreshCollection(), refreshWorld()])
   }
   const fail = (error: unknown) => {
+    console.warn('[wild-save] failed', error instanceof ApiError ? error.code : '', error instanceof Error ? error.message : String(error))
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)
     const problem = walletProblem(error)
     if (problem === 'rejected') setState({ step: 'error', title: 'No problem', text: 'You closed the wallet before signing, so nothing changed. You can try again any time.' })

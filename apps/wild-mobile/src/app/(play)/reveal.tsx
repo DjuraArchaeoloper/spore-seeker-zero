@@ -69,8 +69,8 @@ export default function Reveal() {
   const status = lastCatch.worldFirst
     ? 'World first! No explorer had caught this one before you.'
     : `First found by ${finder.handle ? `@${finder.handle}` : 'another explorer'} ${relativeTime(finder.discoveredAt)}.`
-  const sheen = rarity.sheen.length ? rarity.sheen : ['#FFFFFF', '#DDF4FF', '#FFE6F6', '#FFFFFF']
-  const art = Math.min(width - 150, 210)
+  const sheen = rarity.sheen
+  const art = Math.min(width - 170, 176)
 
   const another = () => {
     const sighting = nextSighting(species.mint)
@@ -129,7 +129,8 @@ export default function Reveal() {
         </View>
       </ScrollView>
 
-      <Animated.View style={[{ paddingHorizontal: 20, paddingBottom: 12, gap: 10 }, footer]}>
+      {/* Bottom padding keeps the raised Scan button clear of the primary button. */}
+      <Animated.View style={[{ paddingHorizontal: 20, paddingBottom: 46, gap: 10 }, footer]}>
         {askSave ? (
           <Card color="#E3F6FF" style={{ gap: 6 }}>
             <Text style={{ fontFamily: look.textHeavy, fontSize: 17, color: look.ink }}>Save your {progress.total} creatures?</Text>

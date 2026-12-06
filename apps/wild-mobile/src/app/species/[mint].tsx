@@ -12,7 +12,14 @@ import { look, relativeTime, shortAddress, symbolOf } from '@/features/look/toke
 import { Attribution, Body, Card, Chip, DISCLAIMER, Display, Notice, PrimaryButton } from '@/features/look/ui'
 import { shareCard } from '@/features/share/share-card'
 
-const usd = new Intl.NumberFormat('en', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 })
+// Hermes ignores Intl's compact notation, so dollars are compacted by hand: $14.4M, $242.4M, $9.1K.
+const usd = {
+  format: (value: number) => {
+    const abs = Math.abs(value)
+    const [div, unit] = abs >= 1e9 ? [1e9, 'B'] : abs >= 1e6 ? [1e6, 'M'] : abs >= 1e3 ? [1e3, 'K'] : [1, '']
+    return `${value < 0 ? '-' : ''}${(abs / div).toFixed(div === 1 ? 0 : 1)}${unit}`
+  },
+}
 const count = new Intl.NumberFormat('en')
 const pct = new Intl.NumberFormat('en', { maximumFractionDigits: 1, signDisplay: 'exceptZero' })
 const swaps = (o: Observation | null) => o?.swaps24h ?? o?.transactions24h ?? null
@@ -182,6 +189,7 @@ export default function Species() {
           </>
         ) : null}
       </ScrollView>
+      <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top, backgroundColor: look.paper }} />
     </View>
   )
 }
