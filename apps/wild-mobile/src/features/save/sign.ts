@@ -1,8 +1,9 @@
-import { getBase64Decoder } from '@solana/kit'
+import { getBase58Decoder, getBase64Decoder, getBase64Encoder } from '@solana/kit'
+import { createSignInMessageText } from '@solana/wallet-standard-util'
 import type { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { api, type Challenge, type SignatureBody } from '@/features/game/api'
 
-type Wallet = Pick<ReturnType<typeof useMobileWallet>, 'signIn' | 'connect' | 'signMessages'>
+type Wallet = Pick<ReturnType<typeof useMobileWallet>, 'signIn' | 'connectAnd' | 'chain' | 'identity'>
 export type WalletProblem = 'rejected' | 'no_wallet' | 'failed'
 
 const base64 = (bytes: Uint8Array) => getBase64Decoder().decode(bytes)
@@ -30,7 +31,7 @@ function splitSigned(message: Uint8Array, signed: Uint8Array) {
 
 /**
  * Asks the wallet to sign the server-issued Sign In With Solana payload. Uses MWA sign-in (one wallet sheet) and falls
- * back to connect + signMessages over the exact SIWS text when a wallet can't do sign-in. A user rejection is never
+ * back to authorize + signMessages over the server's exact SIWS text, in one session, when a wallet can't do sign-in. A user rejection is never
  * retried. Never signs or sends a transaction.
  */
 export async function signChallenge(wallet: Wallet, purpose: 'link' | 'unlink'): Promise<SignatureBody> {
@@ -51,13 +52,28 @@ export async function signChallenge(wallet: Wallet, purpose: 'link' | 'unlink'):
     console.warn('[wild-wallet] sign-in did not complete', field(error, 'code'), error instanceof Error ? error.message : String(error))
     if (walletProblem(error) !== 'failed') throw error
   }
-  const account = await wallet.connect()
-  const fallback = await api.challenge(purpose, account.address)
-  if (!fallback.message) throw new Error('No sign-in message to sign.')
-  const message = new TextEncoder().encode(fallback.message)
-  const signed = await wallet.signMessages(message)
-  return {
-    nonce: fallback.payload.nonce, method: 'signMessage', address: account.address,
-    signedMessage: base64(message), signature: base64(splitSigned(message, signed)),
-  }
+  // One wallet session for the fallback: authorize, then sign the exact SIWS text for that account. Two sessions could
+  // hand back different accounts (a fresh authorization), and the signer must be the address we send. The text is
+  // built here with the same createSignInMessageText the server uses to rebuild it from its stored payload, so no
+  // network call happens while the wallet is in front (backgrounded apps can lose DNS mid-session).
+  let body: SignatureBody | null = null
+  await wallet.connectAnd(async (session) => {
+    const mwa = session as unknown as FallbackSession
+    const auth = await mwa.authorize({ chain: wallet.chain, identity: wallet.identity })
+    const account = auth.accounts[0]
+    const address = getBase58Decoder().decode(getBase64Encoder().encode(account.address))
+    const message = new TextEncoder().encode(createSignInMessageText({ ...challenge.payload, address }))
+    const [signed] = await mwa.signMessages({ addresses: [account.address], payloads: [message] })
+    body = {
+      nonce: challenge.payload.nonce, method: 'signMessage', address,
+      signedMessage: base64(message), signature: base64(splitSigned(message, signed)),
+    }
+  })
+  if (!body) throw new Error('The wallet did not sign.')
+  return body
+}
+
+type FallbackSession = {
+  authorize: (params: { chain: string; identity: unknown }) => Promise<{ accounts: { address: string }[] }>
+  signMessages: (params: { addresses: string[]; payloads: Uint8Array[] }) => Promise<Uint8Array[]>
 }

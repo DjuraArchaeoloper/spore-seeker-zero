@@ -142,7 +142,11 @@ export default function Save() {
         <>
           {icon('checkmark', '#C9F2E2')}
           <Display size={30}>Saved!</Display>
-          <Body size={15} color={look.ink}>Your {ours} {ours === 1 ? 'creature is' : 'creatures are'} saved to {shortAddress(state.wallet)}. Sign in with it after a reinstall to get them back.</Body>
+          <Body size={15} color={look.ink}>
+            {ours > 0
+              ? `Your ${ours} ${ours === 1 ? 'creature is' : 'creatures are'} saved to ${shortAddress(state.wallet)}. Sign in with it after a reinstall to get them back.`
+              : `${shortAddress(state.wallet)} had no saved collection, so this phone's album is now saved to it. Everything you catch from here on comes back when you sign in with it.`}
+          </Body>
           <PrimaryButton label="Done" onPress={close} />
         </>
       )
