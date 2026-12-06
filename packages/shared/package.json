@@ -7,7 +7,9 @@
     ".": "./src/index.ts",
     "./coingecko": "./src/coingecko.ts",
     "./habitat": "./src/habitat.ts",
-    "./web-assets": "./src/organismWebAssets.ts"
+    "./web-assets": "./src/organismWebAssets.ts",
+    "./wild": "./src/wild/index.ts",
+    "./wild/*": "./src/wild/*.ts"
   },
   "types": "./src/index.ts",
   "dependencies": {

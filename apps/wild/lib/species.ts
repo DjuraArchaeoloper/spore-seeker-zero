@@ -1,5 +1,3 @@
-import { sha256 } from "@noble/hashes/sha256";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils";
 import { isCanonicalSolanaAddress } from "@spore/shared/habitat";
 
 export type Species = {
@@ -16,10 +14,8 @@ export type Collected = { species: Species; discoveredAt: string };
 
 export const COLLECTION_KEY = "spor.wild.collection.v1";
 
-export function genomeForMint(mint: string): string {
-  if (!isCanonicalSolanaAddress(mint)) throw new TypeError("Invalid Solana mint");
-  return bytesToHex(sha256(utf8ToBytes(`spor:wild:solana:species:v1:${mint}`)).slice(0, 16));
-}
+// The species genome is derived in the shared creature core; one implementation for web and Seeker.
+export { genomeForMint } from "@spore/shared/wild/genome";
 
 export function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
