@@ -7,8 +7,11 @@
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
-      "package": "com.anonymous.wild_mobile",
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.RECORD_AUDIO"
+      ],
+      "package": "com.spor.wild",
       "predictiveBackGestureEnabled": false
     },
     "experiments": {
@@ -19,7 +22,7 @@
     "ios": {
       "icon": "./assets/expo.icon"
     },
-    "name": "Wild Mobile",
+    "name": "SPØR WILD",
     "orientation": "portrait",
     "plugins": [
       [
@@ -41,11 +44,20 @@
         }
       ],
       "expo-status-bar",
-      "expo-font"
+      "expo-font",
+      "expo-secure-store",
+      "expo-image",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "SPØR WILD uses the camera to scan token QR codes and start creature encounters.",
+          "recordAudioAndroid": false
+        }
+      ]
     ],
-    "scheme": "wild-mobile",
-    "slug": "wild-mobile",
-    "userInterfaceStyle": "automatic",
+    "scheme": "spor-wild",
+    "slug": "spor-wild",
+    "userInterfaceStyle": "light",
     "web": {
       "favicon": "./assets/images/favicon.png",
       "output": "static"

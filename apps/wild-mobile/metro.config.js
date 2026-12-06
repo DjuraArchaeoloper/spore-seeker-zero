@@ -2,8 +2,19 @@ const { getDefaultConfig } = require('expo/metro-config')
 const { withUniwindConfig } = require('uniwind/metro') // make sure this import exists
 const path = require('path')
 
+const projectRoot = __dirname
+const sharedRoot = path.resolve(projectRoot, '../../packages/shared')
+
 /** @type {import('expo/metro-config').MetroConfig} */
-const config = getDefaultConfig(__dirname)
+const config = getDefaultConfig(projectRoot)
+
+// Monorepo: this app keeps its own node_modules (Expo SDK 58) apart from the root workspace
+// (apps/mobile runs SDK 57). Watch the shared package and prefer this app's node_modules;
+// hierarchical lookup stays on because packages nest their own dependencies (e.g. reanimated's semver).
+config.watchFolders = [sharedRoot]
+config.resolver.nodeModulesPaths = [path.join(projectRoot, 'node_modules')]
+config.resolver.extraNodeModules = { '@spore/shared': sharedRoot }
+config.resolver.unstable_enableSymlinks = true
 
 // Apply uniwind modifications before exporting
 const uniwindConfig = withUniwindConfig(config, {
