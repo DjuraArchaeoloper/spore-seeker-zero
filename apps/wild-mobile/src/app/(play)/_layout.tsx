@@ -7,7 +7,7 @@ import { flags } from '@/features/game/game-provider'
 import { look } from '@/features/look/tokens'
 import { useThrob } from '@/features/look/ui'
 
-type TabProps = { state: { index: number; routes: { key: string; name: string }[] }; navigation: { navigate: (name: string) => void } }
+type TabProps = { state: { index: number; routes: { key: string; name: string }[] } }
 
 const items = {
   catch: { label: 'Catch', icon: 'paw' },
@@ -29,7 +29,7 @@ function CollectHint({ active }: { active: boolean }) {
  * Catch / Collect · Scan · Compete / Me. Scan is raised dead centre. Every target is at least 56dp.
  * The bar first appears with the first reveal (Welcome and the first encounter have no nav).
  */
-function GameTabs({ state, navigation }: TabProps) {
+function GameTabs({ state }: TabProps) {
   const insets = useSafeAreaInsets()
   const current = state.routes[state.index]?.name
   const hint = flags.get('collectHint') && current !== 'collect'
@@ -40,7 +40,7 @@ function GameTabs({ state, navigation }: TabProps) {
       <Pressable key={name} accessibilityRole="tab" accessibilityState={{ selected: focused }} accessibilityLabel={item.label}
         onPress={() => {
           if (name === 'collect') flags.set('collectHint', false)
-          navigation.navigate(name)
+          router.navigate(`/${name}`)
         }}
         style={{ flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center', gap: 2 }}>
         <Ionicons name={focused ? item.icon : (`${item.icon}-outline` as 'paw')} size={26} color={focused ? look.ink : look.muted} />
@@ -72,7 +72,7 @@ function GameTabs({ state, navigation }: TabProps) {
 
 export default function PlayLayout() {
   return (
-    <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <GameTabs {...(props as unknown as TabProps)} />}>
+    <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <GameTabs state={(props as unknown as TabProps).state} />}>
       <Tabs.Screen name="catch" />
       <Tabs.Screen name="collect" />
       <Tabs.Screen name="compete" />

@@ -7,6 +7,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { adoptToken, api, ApiError, isOffline } from '@/features/game/api'
 import { flags, useGame } from '@/features/game/game-provider'
+import { showTab } from '@/features/game/navigation'
 import { signChallenge, walletProblem } from '@/features/save/sign'
 import { look, shortAddress } from '@/features/look/tokens'
 import { Body, Card, Display, PrimaryButton, TextButton } from '@/features/look/ui'
@@ -87,7 +88,7 @@ export default function Save() {
   }
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/catch'))
-  const album = () => router.dismissTo('/collect')
+  const album = () => showTab('/collect')
 
   const icon = (name: keyof typeof Ionicons.glyphMap, color: string) => (
     <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: color, borderWidth: look.outline, borderColor: look.ink, alignItems: 'center', justifyContent: 'center' }}>

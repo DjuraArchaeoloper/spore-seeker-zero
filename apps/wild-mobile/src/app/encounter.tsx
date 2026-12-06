@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CreatureArt, useCreature } from '@/features/creatures/creature-canvas'
 import { api, ApiError, isOffline, type Grant } from '@/features/game/api'
 import { flags, useGame } from '@/features/game/game-provider'
+import { showTab } from '@/features/game/navigation'
 import { look } from '@/features/look/tokens'
 import { Backdrop, Display } from '@/features/look/ui'
 
@@ -118,7 +119,7 @@ export default function Encounter() {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy)
       flags.set('holdLearned', true)
       caught(result)
-      router.dismissTo('/reveal')
+      showTab('/reveal')
     } catch (error) {
       setBusy(false)
       fill.value = withTiming(0, { duration: 300 })

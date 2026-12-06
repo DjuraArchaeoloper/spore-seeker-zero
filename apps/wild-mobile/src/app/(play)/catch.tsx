@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { router, useLocalSearchParams } from 'expo-router'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, Pressable, Text, View, useWindowDimensions } from 'react-native'
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -44,7 +44,14 @@ export default function Catch() {
   const crowd = useCreatures(probe ? all.slice(0, probe).map((s) => s.mint) : [])
   const report = useUiFps(probe > 0, `${probe} creatures${me?.companion ? ' + companion' : ''}`)
 
-  useEffect(() => { if (world && world.habitats.every((h) => !h.sightings.length)) void refreshWorld() }, [world, refreshWorld])
+  // An empty world on arrival (cold server cache) gets one more look; never a loop.
+  const retried = useRef(false)
+  useEffect(() => {
+    if (world && !retried.current && world.habitats.every((h) => !h.sightings.length)) {
+      retried.current = true
+      void refreshWorld()
+    }
+  }, [world, refreshWorld])
 
   const start = (sighting: Sighting) => {
     if (sighting.collected) {
