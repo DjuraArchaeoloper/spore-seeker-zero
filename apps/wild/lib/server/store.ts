@@ -40,7 +40,11 @@ type Row = Record<string, InValue>;
 /** Anything that can run a statement: the client itself or an open write transaction. */
 type Exec = { execute(statement: InStatement): Promise<ResultSet> };
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
+/** Sign-in challenges and switch tickets live this long (SIWS expiry). */
+export const CHALLENGE_LIFETIME = 5 * 60_000;
+/** Seeker perks (SGT ownership, SPØR companion) are re-checked at most once a day. */
+export const PERK_TTL = DAY;
 export const DATABASE_APPLICATION_ID = 0x53505744;
 type Metric = "first_captures" | "returning_explorers" | "species_shares" | "sanctuary_shares" | "spore_shares";
 
@@ -61,7 +65,7 @@ function removeQuietly(folder: string) {
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 export class StoreError extends Error {
-  readonly code: "unavailable" | "undiscovered" | "handle" | "session" | "sanctuary" | "grant" | "early";
+  readonly code: "unavailable" | "undiscovered" | "handle" | "session" | "sanctuary" | "grant" | "early" | "challenge" | "wallet";
 
   constructor(code: StoreError["code"]) {
     super(code);
@@ -214,6 +218,32 @@ const SCHEMA = [
     expires_at INTEGER NOT NULL, consumed_at INTEGER
   ) STRICT`,
   "CREATE INDEX IF NOT EXISTS encounter_grants_expiry ON encounter_grants(expires_at)",
+  // Schema 3: scan encounters, favourites, wallet-saved collections, Seeker perks.
+  `CREATE TABLE IF NOT EXISTS grant_sources (
+    hash TEXT PRIMARY KEY REFERENCES encounter_grants(hash), source TEXT NOT NULL CHECK (source IN ('world', 'scan'))
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS scan_cache (
+    mint TEXT PRIMARY KEY, result TEXT NOT NULL, resolved_at INTEGER NOT NULL
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS favorites (
+    explorer_id TEXT NOT NULL, mint TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (explorer_id, mint),
+    FOREIGN KEY (explorer_id, mint) REFERENCES collections(explorer_id, mint)
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS explorer_wallets (
+    wallet TEXT PRIMARY KEY, explorer_id TEXT NOT NULL UNIQUE REFERENCES explorers(id), linked_at INTEGER NOT NULL
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS auth_challenges (
+    hash TEXT PRIMARY KEY, explorer_id TEXT NOT NULL REFERENCES explorers(id), purpose TEXT NOT NULL CHECK (purpose IN ('link', 'unlink')),
+    payload TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER
+  ) STRICT`,
+  "CREATE INDEX IF NOT EXISTS auth_challenges_expiry ON auth_challenges(expires_at)",
+  `CREATE TABLE IF NOT EXISTS switch_tickets (
+    hash TEXT PRIMARY KEY, from_explorer TEXT NOT NULL REFERENCES explorers(id), wallet TEXT NOT NULL REFERENCES explorer_wallets(wallet),
+    expires_at INTEGER NOT NULL, consumed_at INTEGER
+  ) STRICT`,
+  `CREATE TABLE IF NOT EXISTS wallet_perks (
+    wallet TEXT PRIMARY KEY, sgt_mint TEXT, sgt_checked_at INTEGER, companion TEXT, companion_checked_at INTEGER
+  ) STRICT`,
 ];
 
 /** Resolves a store location: libsql/https URLs, file: URLs, a plain path, or ":memory:". */
@@ -386,6 +416,12 @@ export async function openStore(target: string, authToken?: string) {
     `, digest(token), now);
   }
 
+  async function mobileTokenFor(x: Exec, id: string, now: number) {
+    const token = random();
+    await run(x, "INSERT INTO mobile_tokens VALUES (?, ?, ?, ?, NULL)", digest(token), id, now, now + MOBILE_TOKEN_SECONDS * 1000);
+    return { token, expiresAt: iso(now + MOBILE_TOKEN_SECONDS * 1000) };
+  }
+
   async function session(x: Exec, id: string, now: number) {
     const token = random();
     await run(x, "DELETE FROM sessions WHERE expires_at <= ?", now);
@@ -488,9 +524,14 @@ export async function openStore(target: string, authToken?: string) {
     return { habitat: row?.habitat ?? "reef", published: Boolean(row?.published), residents: residents.map(specimen) };
   }
 
-  async function leaders(now: number, period: "global" | "weekly"): Promise<BoardEntry[]> {
+  /**
+   * Standings with the existing scoring rules. The web board lists named explorers only; the app board also lists
+   * explorers who saved their collection to a wallet (shown by short wallet address), and marks the viewer's own row.
+   */
+  async function board(now: number, period: "global" | "weekly", options: { wallets: boolean; me?: string }) {
     const start = period === "weekly" ? weekStart(now) : 0;
-    return all<BoardEntry>(db, `
+    const wallets = options.wallets ? 1 : 0;
+    return all<BoardEntry & { you: number }>(db, `
       WITH first_waters AS (
         SELECT c.explorer_id, d.habitat, MIN(c.collected_at) AS first_at
         FROM collections c JOIN discoveries d ON d.mint = c.mint AND d.explorer_id = c.explorer_id
@@ -508,16 +549,22 @@ export async function openStore(target: string, authToken?: string) {
       ), routes AS (
         SELECT explorer_id, count(*) AS routes FROM finished GROUP BY explorer_id
       ), totals AS (
-        SELECT e.handle, COALESCE(n.finds, 0) AS finds, COALESCE(n.firsts, 0) AS firsts,
-          COALESCE(h.habitats, 0) AS habitats, COALESCE(r.routes, 0) AS routes
-        FROM explorers e LEFT JOIN entries n ON n.explorer_id = e.id
-        LEFT JOIN habit_totals h ON h.explorer_id = e.id LEFT JOIN routes r ON r.explorer_id = e.id WHERE e.handle IS NOT NULL
+        SELECT COALESCE(e.handle, substr(w.wallet, 1, 4) || '…' || substr(w.wallet, -4)) AS handle,
+          COALESCE(n.finds, 0) AS finds, COALESCE(n.firsts, 0) AS firsts,
+          COALESCE(h.habitats, 0) AS habitats, COALESCE(r.routes, 0) AS routes, e.id = ? AS you
+        FROM explorers e LEFT JOIN entries n ON n.explorer_id = e.id LEFT JOIN explorer_wallets w ON w.explorer_id = e.id
+        LEFT JOIN habit_totals h ON h.explorer_id = e.id LEFT JOIN routes r ON r.explorer_id = e.id
+        WHERE e.handle IS NOT NULL OR (? = 1 AND w.wallet IS NOT NULL)
       ), scores AS (
         SELECT *, finds * ${POINTS.find} + firsts * ${POINTS.first} + habitats * ${POINTS.habitat} + routes * ${POINTS.weekly} AS score FROM totals
       )
-      SELECT handle, finds, firsts, habitats, routes, score, RANK() OVER (ORDER BY score DESC) AS place
+      SELECT handle, finds, firsts, habitats, routes, score, RANK() OVER (ORDER BY score DESC) AS place, you
       FROM scores WHERE score > 0 ORDER BY score DESC, handle LIMIT 50
-    `, start, now, start, now, start, now);
+    `, start, now, start, now, start, now, options.me ?? "", wallets);
+  }
+
+  async function leaders(now: number, period: "global" | "weekly"): Promise<BoardEntry[]> {
+    return (await board(now, period, { wallets: false })).map(({ you: _you, ...entry }) => entry);
   }
 
   async function collectionWatch(id: string, now: number): Promise<CollectionWatch> {
@@ -599,9 +646,10 @@ export async function openStore(target: string, authToken?: string) {
   }
 
   async function recordDiscovery(x: Exec, existing: Actor | undefined, habitat: Habitat, mint: string, invite: string | undefined,
-    now: number, capture: boolean, issueSession: boolean) {
+    now: number, capture: boolean, issueSession: boolean, requireOffer = true) {
     const { expedition, route, dailyTarget, weeklyTarget, available } = await offered(x, habitat, mint, now, capture);
-    if (!available) throw new StoreError("unavailable");
+    // A scan grant was validated when the scan resolved; the habitat need not be offering the mint right now.
+    if (!available && requireOffer) throw new StoreError("unavailable");
     const explorer = existing ?? await guest(x, invite);
     if (existing && !existing.handle && !await one(x, "SELECT 1 FROM discoveries WHERE explorer_id = ?", existing.id)) {
       const inviter = await invitation(x, invite);
@@ -939,14 +987,189 @@ export async function openStore(target: string, authToken?: string) {
         if (await run(tx, "UPDATE encounter_grants SET consumed_at = ? WHERE hash = ? AND consumed_at IS NULL", now, hash) !== 1) {
           throw new StoreError("grant");
         }
-        const result = await recordDiscovery(tx, explorer, held.habitat, held.mint, undefined, now, true, false);
-        return caught(tx, result, now, measure);
+        const source = (await one<{ source: string }>(tx, "SELECT source FROM grant_sources WHERE hash = ?", hash))?.source ?? "world";
+        const result = await recordDiscovery(tx, explorer, held.habitat, held.mint, undefined, now, true, false, source !== "scan");
+        return { ...await caught(tx, result, now, measure), source };
       });
     },
     async mobileCollection(id: string, limit: number, offset: number) {
-      return collection(id, limit, offset);
+      const items = await collection(id, limit, offset);
+      if (!items.length) return [];
+      const mints = items.map((item) => item.detail.species.mint);
+      const marks = new Map((await all<{ mint: string; habitat: Habitat; favorite: number }>(db, `
+        SELECT d.mint, d.habitat, EXISTS (SELECT 1 FROM favorites f WHERE f.explorer_id = d.explorer_id AND f.mint = d.mint) AS favorite
+        FROM discoveries d WHERE d.explorer_id = ? AND d.mint IN (${mints.map(() => "?").join(",")})`, id, ...mints))
+        .map((row) => [row.mint, row]));
+      return items.map((item) => ({ ...item, habitat: marks.get(item.detail.species.mint)?.habitat ?? "reef",
+        favorite: Boolean(marks.get(item.detail.species.mint)?.favorite) }));
+    },
+    mobileBoard: (now: number, period: "global" | "weekly", me: string) => board(now, period, { wallets: true, me }),
+
+    /** Stars a collected species (or clears the star). Only your own collected species can be starred. */
+    setFavorite(id: string, mint: string, on: boolean, now: number) {
+      return transaction(async (tx) => {
+        if (!on) {
+          await run(tx, "DELETE FROM favorites WHERE explorer_id = ? AND mint = ?", id, mint);
+          return false;
+        }
+        if (!await one(tx, "SELECT 1 FROM collections WHERE explorer_id = ? AND mint = ?", id, mint)) throw new StoreError("undiscovered");
+        await run(tx, "INSERT OR IGNORE INTO favorites VALUES (?, ?, ?)", id, mint, now);
+        return true;
+      });
+    },
+
+    /** The reading closest to when you caught a species (if still inside the retention window) and the current one. */
+    async sinceCaught(id: string, mint: string, now: number) {
+      const row = await one<{ collected_at: number; current: string | null; current_at: number | null }>(db, `
+        SELECT c.collected_at, r.current_observation AS current, r.current_at FROM collections c JOIN registry r ON r.mint = c.mint
+        WHERE c.explorer_id = ? AND c.mint = ?`, id, mint);
+      if (!row) return null;
+      const then = await one<{ data: string }>(db, `SELECT data FROM observations WHERE mint = ? AND observed_at >= ?
+        ORDER BY observed_at LIMIT 1`, mint, row.collected_at - SURVEY_TTL);
+      const current = row.current && typeof row.current_at === "number" && now - row.current_at < MARKET_DATA_MAX_AGE
+        ? JSON.parse(row.current) as HabitatObservation : null;
+      return { caughtAt: iso(row.collected_at), atCatch: then ? JSON.parse(then.data) as HabitatObservation : null, current };
+    },
+
+    // ---- Scan to discover -----------------------------------------------------------------------------------------
+
+    async cachedScan(mint: string, now: number, maxAge: number) {
+      const row = await one<{ result: string; resolved_at: number }>(db, "SELECT result, resolved_at FROM scan_cache WHERE mint = ?", mint);
+      return row && now - row.resolved_at < maxAge ? { result: JSON.parse(row.result) as unknown, resolvedAt: row.resolved_at } : null;
+    },
+    cacheScan(mint: string, result: unknown, now: number) {
+      return transaction(async (tx) => {
+        await run(tx, "DELETE FROM scan_cache WHERE resolved_at < ?", now - DAY);
+        await run(tx, `INSERT INTO scan_cache VALUES (?, ?, ?)
+          ON CONFLICT(mint) DO UPDATE SET result = excluded.result, resolved_at = excluded.resolved_at`, mint, JSON.stringify(result), now);
+      });
+    },
+    /** Registers a scanned token (if new) with its eligible pinned pool and records the reading. Never collects. */
+    registerScanned(token: Species, observation: HabitatObservation, now: number) {
+      return transaction(async (tx) => {
+        const registered = await run(tx, "INSERT OR IGNORE INTO registry (mint, pool, data, registered_at) VALUES (?, ?, ?, ?)",
+          token.mint, token.pool, JSON.stringify(token), now);
+        const pinned = await one<{ pool: string }>(tx, "SELECT pool FROM registry WHERE mint = ?", token.mint);
+        if (registered || pinned?.pool === token.pool) await updateObservation(tx, token.mint, observation, now);
+        return { pool: pinned?.pool ?? token.pool, registered: registered === 1 };
+      });
+    },
+    /** A single-use grant for a server-resolved scan. Same lifetime, hold and consumption rules as world encounters. */
+    issueScanGrant(token: string | undefined, habitat: Habitat, mint: string, now: number) {
+      return transaction(async (tx) => {
+        const explorer = await mobileActor(token, now, tx);
+        if (!explorer) throw new StoreError("session");
+        if (!await one(tx, "SELECT 1 FROM registry WHERE mint = ?", mint)) throw new StoreError("unavailable");
+        const grant = random();
+        await run(tx, "INSERT INTO encounter_grants VALUES (?, ?, ?, ?, ?, ?, NULL)",
+          digest(grant), explorer.id, habitat, mint, now, now + GRANT_LIFETIME);
+        await run(tx, "INSERT INTO grant_sources VALUES (?, 'scan')", digest(grant));
+        return { grant, habitat, mint, issuedAt: iso(now), expiresAt: iso(now + GRANT_LIFETIME), minHoldMs: GRANT_MIN_HOLD };
+      });
+    },
+
+    // ---- Save your collection to a wallet --------------------------------------------------------------------------
+
+    /** Stores a sign-in challenge (keyed by the nonce's hash) for this explorer. */
+    issueChallenge(token: string | undefined, purpose: "link" | "unlink", nonce: string, payload: unknown, now: number) {
+      return transaction(async (tx) => {
+        const explorer = await mobileActor(token, now, tx);
+        if (!explorer) throw new StoreError("session");
+        await run(tx, "DELETE FROM auth_challenges WHERE expires_at <= ?", now - DAY);
+        await run(tx, "INSERT INTO auth_challenges VALUES (?, ?, ?, ?, ?, ?, NULL)",
+          digest(nonce), explorer.id, purpose, JSON.stringify(payload), now, now + CHALLENGE_LIFETIME);
+        return explorer.id;
+      });
+    },
+    /** The stored payload for a nonce this explorer was issued, if unused and unexpired. Does not consume it. */
+    async challenge(token: string | undefined, nonce: unknown, now: number) {
+      const explorer = await mobileActor(token, now);
+      if (!explorer) throw new StoreError("session");
+      if (typeof nonce !== "string" || !/^[A-Za-z0-9]{16,64}$/.test(nonce)) throw new StoreError("challenge");
+      const row = await one<{ purpose: "link" | "unlink"; payload: string }>(db, `SELECT purpose, payload FROM auth_challenges
+        WHERE hash = ? AND explorer_id = ? AND consumed_at IS NULL AND expires_at > ?`, digest(nonce), explorer.id, now);
+      if (!row) throw new StoreError("challenge");
+      return { explorer, purpose: row.purpose, payload: JSON.parse(row.payload) as unknown };
+    },
+    /**
+     * Applies a verified wallet signature. Exactly one outcome, decided atomically after consuming the nonce:
+     *  linked   - a guest saves its collection to a wallet nobody has used (keeps its catches);
+     *  restored - an explorer with nothing caught signs in with a wallet that already holds a collection: this device
+     *             switches to that explorer (the album survives reinstall and moves between phones);
+     *  conflict - this explorer has its own catches and the wallet already holds another collection: nothing changes;
+     *             a single-use switch ticket lets the player choose to switch (no merge, no reassignment);
+     *  unlinked - unlink purpose, signed by the wallet linked to this explorer.
+     */
+    applySignature(token: string | undefined, nonce: string, wallet: string, now: number) {
+      return transaction(async (tx) => {
+        const explorer = await mobileActor(token, now, tx);
+        if (!explorer) throw new StoreError("session");
+        const challengeRow = await one<{ purpose: "link" | "unlink" }>(tx, `SELECT purpose FROM auth_challenges
+          WHERE hash = ? AND explorer_id = ? AND consumed_at IS NULL AND expires_at > ?`, digest(nonce), explorer.id, now);
+        if (!challengeRow) throw new StoreError("challenge");
+        if (await run(tx, "UPDATE auth_challenges SET consumed_at = ? WHERE hash = ? AND consumed_at IS NULL", now, digest(nonce)) !== 1) {
+          throw new StoreError("challenge");
+        }
+        const mine = await one<{ wallet: string }>(tx, "SELECT wallet FROM explorer_wallets WHERE explorer_id = ?", explorer.id);
+        const holder = await one<{ explorer_id: string }>(tx, "SELECT explorer_id FROM explorer_wallets WHERE wallet = ?", wallet);
+        if (challengeRow.purpose === "unlink") {
+          if (mine?.wallet !== wallet) throw new StoreError("wallet");
+          await run(tx, "DELETE FROM switch_tickets WHERE wallet = ?", wallet);
+          await run(tx, "DELETE FROM explorer_wallets WHERE wallet = ?", wallet);
+          return { outcome: "unlinked" as const, wallet };
+        }
+        if (holder?.explorer_id === explorer.id) return { outcome: "linked" as const, wallet };
+        if (!holder) {
+          if (mine) throw new StoreError("wallet"); // this collection is already saved to a different wallet
+          await run(tx, "INSERT INTO explorer_wallets VALUES (?, ?, ?)", wallet, explorer.id, now);
+          return { outcome: "linked" as const, wallet };
+        }
+        const theirs = await count(tx, "SELECT count(*) AS n FROM collections WHERE explorer_id = ?", holder.explorer_id);
+        const ours = await count(tx, "SELECT count(*) AS n FROM collections WHERE explorer_id = ?", explorer.id);
+        if (ours === 0 && !mine) {
+          const issued = await mobileTokenFor(tx, holder.explorer_id, now);
+          if (token) await run(tx, "UPDATE mobile_tokens SET revoked_at = ? WHERE hash = ? AND revoked_at IS NULL", now, digest(token));
+          return { outcome: "restored" as const, wallet, collected: theirs, ...issued };
+        }
+        const ticket = random();
+        await run(tx, "INSERT INTO switch_tickets VALUES (?, ?, ?, ?, NULL)", digest(ticket), explorer.id, wallet, now + CHALLENGE_LIFETIME);
+        return { outcome: "conflict" as const, wallet, collected: theirs, ticket };
+      });
+    },
+    /** Redeems a switch ticket: this device now plays as the wallet's explorer. The previous guest is left untouched. */
+    redeemSwitch(token: string | undefined, ticket: unknown, now: number) {
+      return transaction(async (tx) => {
+        const explorer = await mobileActor(token, now, tx);
+        if (!explorer) throw new StoreError("session");
+        if (typeof ticket !== "string" || !tokenPattern.test(ticket)) throw new StoreError("challenge");
+        const row = await one<{ wallet: string }>(tx, `SELECT wallet FROM switch_tickets
+          WHERE hash = ? AND from_explorer = ? AND consumed_at IS NULL AND expires_at > ?`, digest(ticket), explorer.id, now);
+        if (!row || await run(tx, "UPDATE switch_tickets SET consumed_at = ? WHERE hash = ? AND consumed_at IS NULL", now, digest(ticket)) !== 1) {
+          throw new StoreError("challenge");
+        }
+        const holder = await one<{ explorer_id: string }>(tx, "SELECT explorer_id FROM explorer_wallets WHERE wallet = ?", row.wallet);
+        if (!holder) throw new StoreError("wallet");
+        await run(tx, "UPDATE mobile_tokens SET revoked_at = ? WHERE hash = ? AND revoked_at IS NULL", now, digest(token!));
+        return { wallet: row.wallet, ...await mobileTokenFor(tx, holder.explorer_id, now) };
+      });
+    },
+    async walletOf(id: string) {
+      return (await one<{ wallet: string; linked_at: number }>(db, "SELECT wallet, linked_at FROM explorer_wallets WHERE explorer_id = ?", id)) ?? null;
+    },
+    async perks(wallet: string) {
+      return (await one<{ sgt_mint: string | null; sgt_checked_at: number | null; companion: string | null; companion_checked_at: number | null }>(db,
+        "SELECT sgt_mint, sgt_checked_at, companion, companion_checked_at FROM wallet_perks WHERE wallet = ?", wallet)) ?? null;
+    },
+    savePerks(wallet: string, perks: { sgtMint?: string | null; companion?: unknown | null }, now: number) {
+      return transaction(async (tx) => {
+        await run(tx, "INSERT OR IGNORE INTO wallet_perks (wallet) VALUES (?)", wallet);
+        if (perks.sgtMint !== undefined) await run(tx, "UPDATE wallet_perks SET sgt_mint = ?, sgt_checked_at = ? WHERE wallet = ?", perks.sgtMint, now, wallet);
+        if (perks.companion !== undefined) await run(tx, "UPDATE wallet_perks SET companion = ?, companion_checked_at = ? WHERE wallet = ?",
+          perks.companion === null ? null : JSON.stringify(perks.companion), now, wallet);
+      });
     },
   };
+
 }
 
 export type WildStore = Awaited<ReturnType<typeof openStore>>;

@@ -2,9 +2,10 @@ import { isCanonicalSolanaAddress } from "@spore/shared/habitat";
 import { HABITAT_IDS, isHabitat, type Habitat } from "../ecosystem.ts";
 import { achievements, expeditionHabitat } from "../play.ts";
 import {
-  ATTRIBUTION, authenticated, bearer, failure, habitatInfo, limited, networkOf, problem, readJson, reply, sightingView,
+  ATTRIBUTION, authenticated, bearer, failure, habitatInfo, limited, networkOf, problem, RARITY_WORDS, readJson, reply, sightingView,
   speciesView, unauthorized, within,
 } from "./mobile.ts";
+import { significantChange } from "../living.ts";
 import { getSurvey, refreshEvolution } from "./provider.ts";
 import { metricsAllowed } from "./security.ts";
 import { getStore } from "./store.ts";
@@ -118,8 +119,9 @@ export async function capture(request: Request) {
       return limited();
     }
     const caught = await store.captureGrant(token, body.grant, now, metricsAllowed(request.headers));
+    const view = speciesView(caught.detail, caught.discovery.habitat);
     return reply({
-      species: speciesView(caught.detail, caught.discovery.habitat),
+      species: view, rarityWords: RARITY_WORDS[view.rarity], source: caught.source,
       newCollection: caught.newCollection,
       newDiscovery: caught.newDiscovery ?? false,
       worldFirst: caught.discovery.first,
@@ -145,7 +147,8 @@ export async function collection(request: Request) {
     return reply({
       page, more: items.length > COLLECTION_PAGE, catalogue: total,
       collected: (await store.progress(actor.id, now)).total,
-      items: items.slice(0, COLLECTION_PAGE).map((item) => ({ ...speciesView(item.detail), collectedAt: item.collectedAt, first: item.first })),
+      items: items.slice(0, COLLECTION_PAGE).map((item) => ({ ...speciesView(item.detail, item.habitat), collectedAt: item.collectedAt,
+        first: item.first, habitat: item.habitat, favorite: item.favorite })),
       attribution: ATTRIBUTION,
     });
   } catch (error) { return failure(error); }
@@ -163,10 +166,17 @@ export async function species(request: Request, mint: string) {
     const first = await store.first(mint);
     const evolution = await refreshEvolution(mint);
     const collected = actor ? (await store.collectedMints(actor.id, [mint])).length === 1 : false;
+    const since = actor && collected ? await store.sinceCaught(actor.id, mint, now) : null;
+    const view = speciesView(detail, first?.habitat);
     return reply({
-      species: speciesView(detail, first?.habitat),
+      species: view, rarityWords: RARITY_WORDS[view.rarity],
+      habitat: first ? habitatInfo(first.habitat) : null,
       firstDiscovery: first ? { handle: first.handle, habitat: first.habitat, discoveredAt: first.discoveredAt } : null,
-      evolution, collected, attribution: ATTRIBUTION,
+      evolution, collected,
+      // Observed changes since you caught it, compared on the same pinned pool (retention: 7 days).
+      sinceCaught: since ? { caughtAt: since.caughtAt, atCatch: since.atCatch, current: since.current,
+        change: since.atCatch && since.current ? significantChange(since.current, since.atCatch) : null } : null,
+      attribution: ATTRIBUTION,
     });
   } catch (error) { return failure(error); }
 }

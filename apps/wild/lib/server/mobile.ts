@@ -119,7 +119,20 @@ export function sightingView(signal: Signal, habitat: Habitat, detail: Catalogue
   };
 }
 
+/** Plain-words subtitles, true to each habitat's CoinGecko survey (lib/server/provider.ts endpoints). */
+export const HABITAT_PLAIN: Record<Habitat, string> = {
+  shoals: "brand-new tokens", reef: "long-running tokens", storm: "today's biggest movers", deep: "rarely traded tokens",
+};
+
 export const habitatInfo = (habitat: Habitat) => ({
   id: habitat, name: HABITATS[habitat].name, short: HABITATS[habitat].short, color: HABITATS[habitat].color,
-  summary: HABITATS[habitat].summary, criteria: HABITATS[habitat].criteria,
+  plain: HABITAT_PLAIN[habitat], summary: HABITATS[habitat].summary, criteria: HABITATS[habitat].criteria,
 });
+
+/** Rarity in one plain sentence. It describes observed trading activity and is never a recommendation. */
+export const RARITY_WORDS: Record<string, string> = {
+  Elusive: "Rarely seen: fewer than 100 swaps in its pool over the last day.",
+  Uncommon: "Seen now and then: 100 to 999 swaps in its pool over the last day.",
+  Common: "Seen everywhere: 1,000 or more swaps in its pool over the last day.",
+  Unclassified: "Not enough recent trading data to tell how rare it is right now.",
+};

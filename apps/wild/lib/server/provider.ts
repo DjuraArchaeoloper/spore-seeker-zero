@@ -1,6 +1,6 @@
 import { CoinGeckoHttpError, CoinGeckoRateLimit, createCoinGeckoOnchainClient } from "@spore/shared/coingecko";
 import { HABITAT_IDS } from "../ecosystem.ts";
-import type { Evolution, Habitat, Survey } from "../ecosystem.ts";
+import type { Evolution, Habitat, Reading, Survey } from "../ecosystem.ts";
 import { parseHabitat, parseHistorical, parsePoolObservations } from "../field.ts";
 import { log } from "./log.ts";
 import { getStore } from "./store.ts";
@@ -123,6 +123,58 @@ export async function refreshEvolution(mint: string): Promise<Evolution> {
   }
   await Promise.all(jobs);
   return store.evolution(mint);
+}
+
+export type ScanResolution =
+  | { status: "found"; mint: string; habitat: Habitat; name: string; symbol: string }
+  | { status: "unsupported"; mint: string; message: string }
+  | { status: "busy" };
+
+const SCAN_CACHE_AGE = 30 * 60_000;
+const SCAN_HABITAT_ORDER: Habitat[] = ["storm", "shoals", "deep", "reef"];
+
+/**
+ * Resolves a scanned mint into a species using CoinGecko on-chain pool data and the existing habitat eligibility
+ * rules (parseHabitat). Registers the species with its pinned pool if new. Never creates a collection entry.
+ * One provider call per mint per 30 minutes, inside the shared database-counted budget.
+ */
+export async function resolveScannedMint(mint: string): Promise<ScanResolution> {
+  const store = await getStore();
+  const cached = await store.cachedScan(mint, Date.now(), SCAN_CACHE_AGE);
+  if (cached) return cached.result as ScanResolution;
+  let payload: unknown;
+  let notFound = false;
+  await providerJob(`scan:${mint}`, 0, async (get) => {
+    try {
+      payload = await get(`/networks/solana/tokens/${mint}/pools?include=base_token&page=1`);
+    } catch (error) {
+      if (error instanceof CoinGeckoHttpError && error.status === 404) { notFound = true; return; }
+      throw error;
+    }
+  });
+  if (notFound) {
+    const result: ScanResolution = { status: "unsupported", mint, message: "We couldn't find this token trading on Solana yet." };
+    await store.cacheScan(mint, result, Date.now());
+    return result;
+  }
+  if (payload === undefined) return { status: "busy" };
+  const now = Date.now();
+  const observedAt = new Date(now).toISOString();
+  const pinned = (await store.species(mint))?.species.pool;
+  for (const habitat of SCAN_HABITAT_ORDER) {
+    let readings: Reading[];
+    try { readings = parseHabitat(payload, habitat, observedAt).filter(({ species }) => species.mint === mint); } catch { readings = []; }
+    const reading = readings.find(({ species }) => species.pool === pinned) ?? readings[0];
+    if (!reading) continue;
+    await store.registerScanned(reading.species, reading.observation, now);
+    const registered = (await store.species(mint))!.species;
+    const result: ScanResolution = { status: "found", mint, habitat, name: registered.name, symbol: registered.symbol };
+    await store.cacheScan(mint, result, now);
+    return result;
+  }
+  const result: ScanResolution = { status: "unsupported", mint, message: "We couldn't find active trading for this token yet." };
+  await store.cacheScan(mint, result, now);
+  return result;
 }
 
 /**
