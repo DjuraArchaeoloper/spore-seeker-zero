@@ -1,0 +1,158 @@
+import {
+  BlendMode, Canvas, Picture, Skia, TileMode, createPicture, useClock, type SkPicture,
+} from '@shopify/react-native-skia'
+import { useEffect, useMemo, useState } from 'react'
+import { useDerivedValue, useReducedMotion } from 'react-native-reanimated'
+import { loadCreature, type LoadedCreature } from './loader'
+import { paintCreature } from './paint'
+
+export function useCreature(mint: string | null | undefined) {
+  const [creature, setCreature] = useState<LoadedCreature | null>(null)
+  useEffect(() => {
+    let live = true
+    setCreature(null)
+    if (mint) loadCreature(mint).then((loaded) => { if (live) setCreature(loaded) }).catch(() => undefined)
+    return () => { live = false }
+  }, [mint])
+  return creature
+}
+
+export function useCreatures(mints: string[]) {
+  const key = mints.join(',')
+  const [creatures, setCreatures] = useState<LoadedCreature[]>([])
+  useEffect(() => {
+    let live = true
+    Promise.allSettled(key ? key.split(',').map(loadCreature) : []).then((results) => {
+      if (live) setCreatures(results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : [])))
+    })
+    return () => { live = false }
+  }, [key])
+  return creatures
+}
+
+const fraction = (value: number) => {
+  'worklet'
+  return value - Math.floor(value)
+}
+
+/**
+ * A living field: each creature wanders on its own path (seeded from its genome), facing where it swims.
+ * The whole scene is one Skia picture rebuilt on the UI thread every frame.
+ */
+export function CreatureScene({ creatures, width, height, radius = 46, top = 0.18, bottom = 0.86 }: {
+  creatures: LoadedCreature[]; width: number; height: number; radius?: number; top?: number; bottom?: number
+}) {
+  const clock = useClock()
+  const reduced = useReducedMotion()
+  const paint = useMemo(() => Skia.Paint(), [])
+  const picture = useDerivedValue(() => {
+    const recorder = Skia.PictureRecorder()
+    const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, width, height))
+    const t = reduced ? 0 : clock.value / 1000
+    const count = creatures.length
+    for (let i = 0; i < count; i++) {
+      const creature = creatures[i]
+      const seed = creature.rig.phase
+      const lane = (i + 0.5) / count
+      const speed = 0.16 + fraction(seed * 7.3) * 0.12
+      const drift = Math.sin(t * speed + seed * 3)
+      const x = width * (0.1 + 0.8 * fraction(lane + seed * 0.37)) + drift * width * 0.12
+      const y = height * (top + (bottom - top) * fraction(lane * 0.61 + seed * 0.21)) + Math.sin(t * speed * 1.7 + seed) * height * 0.025
+      const heading = Math.cos(t * speed + seed * 3) >= 0 ? 1 : -1
+      const size = radius * (0.82 + fraction(seed * 2.1) * 0.36)
+      paintCreature(canvas, creature, x, y, size, heading, t + seed, paint, 1, 'field', reduced)
+    }
+    return recorder.finishRecordingAsPicture()
+  })
+  return (
+    <Canvas style={{ width, height }} pointerEvents="none">
+      <Picture picture={picture} />
+    </Canvas>
+  )
+}
+
+export type ArtMode = 'plain' | 'sticker' | 'silhouette'
+
+/** Builds the paints for a die-cut sticker: a white dilated outline with a soft drop shadow beneath the art. */
+function stickerEdge(border: number, shadow: string) {
+  'worklet'
+  const edge = Skia.Paint()
+  const dilate = Skia.ImageFilter.MakeDilate(border, border, null)
+  const white = Skia.ImageFilter.MakeColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color('#FFFFFF'), BlendMode.SrcIn), dilate)
+  edge.setImageFilter(Skia.ImageFilter.MakeDropShadow(0, border * 0.7, border * 0.6, border * 0.6, Skia.Color(shadow), white))
+  return edge
+}
+
+function drawArt(canvas: ReturnType<ReturnType<typeof Skia.PictureRecorder>['beginRecording']>, creature: LoadedCreature,
+  size: number, t: number, mode: ArtMode, sheen: string[], silhouette: string, active: boolean, heading: number) {
+  'worklet'
+  const plain = Skia.Paint()
+  const cx = size / 2
+  const cy = size / 2
+  const radius = size * 0.4
+  if (mode === 'silhouette') {
+    const tint = Skia.Paint()
+    tint.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color(silhouette), BlendMode.SrcIn))
+    canvas.saveLayer(tint)
+    paintCreature(canvas, creature, cx, cy, radius, heading, t, plain, 1, 'field', !active)
+    canvas.restore()
+    return
+  }
+  if (mode === 'sticker') {
+    canvas.saveLayer(stickerEdge(Math.max(3, size * 0.028), 'rgba(58,36,16,0.28)'))
+    paintCreature(canvas, creature, cx, cy, radius, heading, t, plain, 1, 'field', !active)
+    canvas.restore()
+  }
+  paintCreature(canvas, creature, cx, cy, radius, heading, t, plain, 1, 'field', !active)
+  if (sheen.length > 1) {
+    // Holographic foil by rarity: a moving gradient clipped to the creature's own pixels.
+    canvas.saveLayer()
+    paintCreature(canvas, creature, cx, cy, radius, heading, t, plain, 1, 'field', !active)
+    const foil = Skia.Paint()
+    foil.setBlendMode(BlendMode.SrcATop)
+    foil.setAlphaf(0.42)
+    const sweep = (t * 0.35) % 2
+    foil.setShader(Skia.Shader.MakeLinearGradient(
+      { x: size * (sweep - 1), y: 0 }, { x: size * sweep, y: size },
+      sheen.map((color) => Skia.Color(color)), null, TileMode.Mirror,
+    ))
+    canvas.drawRect(Skia.XYWHRect(0, 0, size, size), foil)
+    canvas.restore()
+  }
+}
+
+/** One creature, animated on the UI thread, as plain art, a die-cut sticker, or a silhouette. */
+export function CreatureArt({ creature, size, mode = 'plain', sheen = [], silhouette = '#3A2410', animated = true, heading = 1 }: {
+  creature: LoadedCreature | null; size: number; mode?: ArtMode; sheen?: string[]; silhouette?: string; animated?: boolean
+  heading?: number
+}) {
+  const clock = useClock()
+  const reduced = useReducedMotion()
+  const active = animated && !reduced
+  // Always a valid picture (empty until the art is loaded): Skia rejects a null picture mid-frame.
+  const picture = useDerivedValue<SkPicture>(() => {
+    const recorder = Skia.PictureRecorder()
+    const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, size, size))
+    if (creature) drawArt(canvas, creature, size, active ? clock.value / 1000 : 0, mode, sheen, silhouette, active, heading)
+    return recorder.finishRecordingAsPicture()
+  })
+  return (
+    <Canvas style={{ width: size, height: size }} pointerEvents="none">
+      <Picture picture={picture} />
+    </Canvas>
+  )
+}
+
+/** A still creature for dense grids: drawn once, no per-frame work. */
+export function CreatureStill({ creature, size, mode = 'plain', sheen = [], silhouette = '#3A2410' }: {
+  creature: LoadedCreature | null; size: number; mode?: ArtMode; sheen?: string[]; silhouette?: string
+}) {
+  const picture = useMemo(() => creature
+    ? createPicture((canvas) => drawArt(canvas, creature, size, 0, mode, sheen, silhouette, false, 1), Skia.XYWHRect(0, 0, size, size))
+    : null, [creature, size, mode, sheen, silhouette])
+  return (
+    <Canvas style={{ width: size, height: size }} pointerEvents="none">
+      {picture ? <Picture picture={picture} /> : null}
+    </Canvas>
+  )
+}

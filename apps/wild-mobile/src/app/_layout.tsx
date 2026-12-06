@@ -1,62 +1,47 @@
 import '../global.css'
 
-import Ionicons from '@expo/vector-icons/Ionicons'
-import { Tabs } from 'expo-router/js-tabs'
+import { useFonts } from 'expo-font'
+import { Stack } from 'expo-router'
+import * as SplashScreen from 'expo-splash-screen'
+import { useEffect } from 'react'
 import { AppProviders } from '@/features/core/data-access/app-providers'
-import { useTheme } from '@/features/shell/data-access/use-theme'
+import { GameProvider } from '@/features/game/game-provider'
+
+void SplashScreen.preventAutoHideAsync()
+
+/* eslint-disable @typescript-eslint/no-require-imports */
+const fonts = {
+  Baloo2_800ExtraBold: require('../../assets/fonts/Baloo2_800ExtraBold.ttf'),
+  Baloo2_700Bold: require('../../assets/fonts/Baloo2_700Bold.ttf'),
+  Nunito_600SemiBold: require('../../assets/fonts/Nunito_600SemiBold.ttf'),
+  Nunito_700Bold: require('../../assets/fonts/Nunito_700Bold.ttf'),
+  Nunito_800ExtraBold: require('../../assets/fonts/Nunito_800ExtraBold.ttf'),
+  TitanOne_400Regular: require('../../assets/fonts/TitanOne_400Regular.ttf'),
+  Rubik_500Medium: require('../../assets/fonts/Rubik_500Medium.ttf'),
+  Rubik_700Bold: require('../../assets/fonts/Rubik_700Bold.ttf'),
+  Rubik_800ExtraBold: require('../../assets/fonts/Rubik_800ExtraBold.ttf'),
+}
+/* eslint-enable @typescript-eslint/no-require-imports */
 
 export default function Layout() {
+  const [loaded] = useFonts(fonts)
+  useEffect(() => {
+    if (loaded) void SplashScreen.hideAsync()
+  }, [loaded])
   return (
     <AppProviders>
-      <AppTabs />
+      <GameProvider>
+        {loaded ? (
+          <Stack screenOptions={{ headerShown: false, animation: 'fade_from_bottom' }}>
+            <Stack.Screen name="encounter" options={{ animation: 'fade', gestureEnabled: false }} />
+            <Stack.Screen name="reveal" options={{ animation: 'fade', gestureEnabled: false }} />
+            <Stack.Screen name="scan" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="wallet" options={{ headerShown: false }} />
+            <Stack.Screen name="tools" options={{ headerShown: false }} />
+            <Stack.Screen name="settings" options={{ headerShown: false }} />
+          </Stack>
+        ) : null}
+      </GameProvider>
     </AppProviders>
-  )
-}
-
-function AppTabs() {
-  const { backgroundColor, isDark, mutedColor, tintColor } = useTheme()
-
-  return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        sceneStyle: { backgroundColor },
-        tabBarActiveTintColor: tintColor,
-        tabBarHideOnKeyboard: true,
-        tabBarInactiveTintColor: mutedColor,
-        tabBarStyle: {
-          backgroundColor,
-          borderTopColor: isDark ? '#1F2937' : '#E5E7EB',
-        },
-      }}
-    >
-      <Tabs.Screen
-        name="(wallet)"
-        options={{
-          tabBarIcon: ({ color, focused, size }) => (
-            <Ionicons color={color as string} name={focused ? 'wallet' : 'wallet-outline'} size={size} />
-          ),
-          title: 'Wallet',
-        }}
-      />
-      <Tabs.Screen
-        name="tools"
-        options={{
-          tabBarIcon: ({ color, focused, size }) => (
-            <Ionicons color={color as string} name={focused ? 'construct' : 'construct-outline'} size={size} />
-          ),
-          title: 'Tools',
-        }}
-      />
-      <Tabs.Screen
-        name="settings"
-        options={{
-          tabBarIcon: ({ color, focused, size }) => (
-            <Ionicons color={color as string} name={focused ? 'settings' : 'settings-outline'} size={size} />
-          ),
-          title: 'Settings',
-        }}
-      />
-    </Tabs>
   )
 }
