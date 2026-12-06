@@ -34,7 +34,17 @@ Borrow from B: the **stamp** shape works as the daily-expedition and achievement
 - Long families (ribbon colony, glider) need per-family framing on cards and stamps.
 - The Welcome "live" scene sits in the sky. Run 2 should ground creatures in the habitat, peeking from props, which is where B's "pop out" idea belongs.
 
-## Performance (measured)
+## Performance on the Seeker (measured 2026-12-06)
+These numbers come from the release APK on a Solana Seeker (display up to 120 Hz) using the UI-thread frame probe on `spor-wild://catch?fps=N`. Each 5 s window was logged after the creatures loaded.
+
+| Creatures | FPS per 5 s window | Slowest frame |
+| --- | --- | --- |
+| 12 | 116.4 (includes loading), then 120.2 ×5, 120.0 | 58 ms while loading; 8 ms when warm (one window 17 ms) |
+| 1 | 117.6 (includes loading), then 120.2, 120.4, 120.4, 120.2, 120.2 | 50 ms while loading; 8 ms when warm |
+
+With 12 animated authored creatures, the Seeker holds the full 120 Hz of the display. The probe counts UI-thread frame callbacks, the thread where each creature picture is rebuilt. It does not measure GPU composition separately. Screenshot: `perf/catch-12-seeker.png`.
+
+## Performance on the emulator (earlier)
 These numbers are UI-thread frames reported by `useUiFps` (`?fps=N` on the Catch screen) in the release APK on the **emulator**. The emulator itself manages only ~27 FPS with 1 creature (OpenGL ES translator), so they are **not Seeker numbers**.
 
 | Creatures | Emulator FPS (5 s windows) |

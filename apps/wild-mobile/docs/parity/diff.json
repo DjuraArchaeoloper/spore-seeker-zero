@@ -1,0 +1,38 @@
+[
+    {
+        "species":  "STONK",
+        "mint":  "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
+        "meanAbsDiff":  0.11,
+        "pixelsOver24":  "0,00%"
+    },
+    {
+        "species":  "SOL",
+        "mint":  "So11111111111111111111111111111111111111112",
+        "meanAbsDiff":  0.12,
+        "pixelsOver24":  "0,00%"
+    },
+    {
+        "species":  "PYUSD",
+        "mint":  "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo",
+        "meanAbsDiff":  0.09,
+        "pixelsOver24":  "0,00%"
+    },
+    {
+        "species":  "WETH",
+        "mint":  "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs",
+        "meanAbsDiff":  0.02,
+        "pixelsOver24":  "0,00%"
+    },
+    {
+        "species":  "Pearl",
+        "mint":  "ARv3GX3PkKMkQXSxvTSwKnRMwrVNvQtm5YfTrkkppump",
+        "meanAbsDiff":  0.03,
+        "pixelsOver24":  "0,00%"
+    },
+    {
+        "species":  "ZEC",
+        "mint":  "A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS",
+        "meanAbsDiff":  0.05,
+        "pixelsOver24":  "0,00%"
+    }
+]

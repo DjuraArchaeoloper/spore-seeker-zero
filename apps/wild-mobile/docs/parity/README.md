@@ -24,9 +24,20 @@ It passes four checks:
 
 The test opened `/creature-atlas` in Chromium (the dev server on :3100) with motion paused. That page has 2 live plates at 540 px and 48 grid plates at 160 px. The test hashed every canvas's PNG with the refactored renderer. It then checked out the pre-refactor renderer files from `b5e0de8`, reloaded and hashed again. **All 50 canvases were byte-identical.** The combined hash of the refactored run was `3fed42cd33bd0fa70beda1e8`.
 
-### 4. Device screenshots
+### 4. Seeker against the web: measured on 2026-12-06
 
-Side-by-side web and Seeker screenshots for 6 species go in this folder as `<symbol>-web.png` and `<symbol>-seeker.png`. They need the Seeker connected over USB; see `docs/INSTALL.md`. Status: **pending device**. Emulator captures are labelled `-emulator.png` and are not Seeker evidence.
+The comparison used a Solana Seeker (model Seeker, 1200×2670, 480 dpi, Android 16) and headless Edge on the web dev page `/parity`. Each species was drawn still on white at 300 dp, which is 900 px on both sides. The script is `scripts/capture-parity.ps1`, and `<symbol>-web.png`, `<symbol>-seeker.png` and `<symbol>-pair.png` are in this folder.
+
+| Species | Family | Mean abs RGB diff (0–255) | Pixels off by more than 24 |
+| --- | --- | ---: | ---: |
+| STONK | bell (Lanternveil, ribbon-sliced tendrils) | 0.11 | 0.00% |
+| SOL | angler (Grin) | 0.12 | 0.00% |
+| PYUSD | walker (Kestrel) | 0.09 | 0.00% |
+| WETH | chain (Glassback) | 0.02 | 0.00% |
+| Pearl | shell (Aureole) | 0.03 | 0.00% |
+| ZEC | bloom (Orison) | 0.05 | 0.00% |
+
+The remaining difference is sub-pixel antialiasing, the same filtering difference noted below. Raw numbers are in `diff.json`.
 
 ## Expected differences
 

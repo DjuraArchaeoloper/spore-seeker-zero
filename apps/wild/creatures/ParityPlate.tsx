@@ -15,6 +15,8 @@ export function ParityPlate({ mint, size, px }: { mint: string; size: number; px
     const canvas = ref.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
+    // The plate must be the only thing in the capture: drop the Next.js dev badge (this page is development-only).
+    document.querySelectorAll("nextjs-portal").forEach((node) => node.remove());
     const lease = acquireCreature(anatomy(mint), "field");
     let disposed = false;
     lease.ready.then((rig) => {
@@ -28,5 +30,5 @@ export function ParityPlate({ mint, size, px }: { mint: string; size: number; px
     }).catch(() => { canvas.dataset.art = "failed"; });
     return () => { disposed = true; lease.release(); };
   }, [mint, size, px]);
-  return <canvas ref={ref} width={px} height={px} style={{ position: "fixed", left: 0, top: 0, width: px, height: px }} />;
+  return <canvas ref={ref} width={px} height={px} style={{ position: "fixed", left: 0, top: 0, width: px, height: px, zIndex: 2147483647 }} />;
 }

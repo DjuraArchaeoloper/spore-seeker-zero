@@ -7,7 +7,7 @@ The preview APK installs as `com.spor.wild.dev` ("SPØR WILD Dev"). It sits next
 From `apps/wild-mobile` on Windows (EAS `--local` needs Linux or macOS):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/build-preview-apk.ps1 -Clean -ApiUrl https://<wild-preview-host>
+powershell -ExecutionPolicy Bypass -File scripts/build-preview-apk.ps1 -ApiUrl https://spor-wild.vercel.app
 ```
 
 - Output: `apps/wild-mobile/spor-wild-devnet.apk` (arm64-v8a + x86_64).
