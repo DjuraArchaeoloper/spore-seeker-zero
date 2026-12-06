@@ -172,9 +172,17 @@ async function startGuest() {
   return body.token as string
 }
 
-/** A guest explorer is created on first use; no wallet or account is needed to play. */
+let starting: Promise<string> | null = null
+
+/**
+ * A guest explorer is created on first use; no wallet or account is needed to play. Requests that start together
+ * (world, collection and me at launch) share one in-flight start, so a new install makes exactly one explorer.
+ */
 export async function ensureSession() {
-  return (await storedToken()) ?? startGuest()
+  const stored = await storedToken()
+  if (stored) return stored
+  starting ??= startGuest().finally(() => { starting = null })
+  return starting
 }
 
 async function request<T>(path: string, init: { method?: string; body?: unknown } = {}, retried = false): Promise<T> {
@@ -192,10 +200,13 @@ async function request<T>(path: string, init: { method?: string; body?: unknown 
   if (response.status === 401 && !retried) {
     // The stored token expired or was revoked: start a fresh guest explorer once, and say so (a saved collection
     // comes back by signing in with its wallet).
-    token = null
-    await SecureStore.deleteItemAsync(TOKEN_KEY)
-    await startGuest()
-    sessionListeners.forEach((listener) => listener('expired'))
+    // Only the first of several parallel 401s replaces the token; the others reuse the replacement.
+    if (token === bearer) {
+      token = null
+      await SecureStore.deleteItemAsync(TOKEN_KEY)
+      await ensureSession()
+      sessionListeners.forEach((listener) => listener('expired'))
+    } else await ensureSession()
     return request<T>(path, init, true)
   }
   if (!response.ok) {
