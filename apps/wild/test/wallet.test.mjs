@@ -208,7 +208,7 @@ test("scan: refused and reserved payloads never reach CoinGecko; a resolved scan
   assert.equal(refused.status, 422);
   assert.equal(refused.body.reason, "spor-reproduction");
   assert.equal((await json(await call(run2.scanResolve, "scan/resolve", { token, body: { payload: "https://phish.example" } }))).body.reason, "web-link");
-  assert.equal((await json(await call(run2.scanResolve, "scan/resolve", { token, body: { payload: "spor-wild://x" } }))).body.status, "coming-soon");
+  assert.equal((await json(await call(run2.scanResolve, "scan/resolve", { token, body: { payload: "spor-wild://x" } }))).body.reason, "invalid-share");
   // Without a provider key the server reports busy rather than inventing data.
   assert.equal((await call(run2.scanResolve, "scan/resolve", { token, body: { payload: scanned } })).status, 503);
 

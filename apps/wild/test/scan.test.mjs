@@ -62,8 +62,14 @@ test("web links, other schemes, empty and oversized payloads are refused", () =>
   assert.equal(reason("a".repeat(SCAN_MAX_LENGTH + 1)), "too-long");
 });
 
-test("spor-wild share payloads are reserved", () => {
-  assert.deepEqual(parseScan("spor-wild://species/" + USDC), { kind: "share", status: "coming-soon" });
+test("spor-wild creature codes parse to a species and an expiry; anything else under spor-wild: is refused", () => {
+  const signature = "A".repeat(22);
+  assert.deepEqual(parseScan(`spor-wild:c1.${USDC}.1765000000.${signature}`), { kind: "share", mint: USDC, expires: 1765000000, signature });
+  for (const bad of ["spor-wild://species/" + USDC, `spor-wild:c1.${USDC}.1765000000`, `spor-wild:c1.${USDC}.17650.${signature}`,
+    `spor-wild:c2.${USDC}.1765000000.${signature}`, `spor-wild:c1.1111111111111111111111111111111O.1765000000.${signature}`]) {
+    assert.equal(parseScan(bad).kind, "refused", bad);
+    assert.equal(parseScan(bad).reason, "invalid-share", bad);
+  }
 });
 
 test("every refusal carries a plain-words message", () => {

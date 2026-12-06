@@ -9,6 +9,7 @@ import {
   ATTRIBUTION, authenticated, failure, habitatInfo, limited, networkOf, problem, readJson, reply, speciesView, unauthorized, within,
 } from "./mobile.ts";
 import { resolveScannedMint } from "./provider.ts";
+import { friendScan } from "./mobile-api-run3.ts";
 import { verifySeekerGenesisToken, SgtVerificationUnavailableError } from "./sgt.ts";
 import { createPayload, messageFor, newNonce, parseSignatureBody, verifyWalletSignature, type SignInPayload } from "./siws.ts";
 import { CHALLENGE_LIFETIME, PERK_TTL, StoreError, type WildStore } from "./store.ts";
@@ -30,10 +31,10 @@ export async function scanResolve(request: Request) {
     if (!body || typeof body.payload !== "string") return problem("invalid_request", "Send { payload } with the scanned text.", 400);
     const parsed = parseScan(body.payload);
     if (parsed.kind === "refused") return reply({ status: "refused", reason: parsed.reason, message: parsed.message }, 422);
-    if (parsed.kind === "share") return reply({ status: "coming-soon", message: "Shared creatures arrive soon. Scan a token QR instead." });
     if (!await within(store, [[`mobile:scan:${actor.id}`, 20, 10 * 60_000], [`mobile:scan:network:${networkOf(request)}`, 60, 10 * 60_000]], now)) {
       return limited();
     }
+    if (parsed.kind === "share") return friendScan(store, token, actor.id, parsed, now);
     const resolution = await resolveScannedMint(parsed.mint);
     if (resolution.status === "busy") return problem("busy", "The wild is busy right now. Try that scan again in a minute.", 503);
     if (resolution.status === "unsupported") return reply({ status: "unsupported", mint: resolution.mint, message: resolution.message });

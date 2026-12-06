@@ -168,11 +168,26 @@ test("rate limits are counted in the database and shared across instances", asyn
     assert.equal(await peer.allow("shared:bucket", 3, 60_000, now), false);
     assert.equal(await store.allow("shared:bucket", 3, 60_000, now + 60_001), true);
     const address = nextIp();
-    for (let index = 0; index < 10; index++) assert.equal((await call(api.guestSession, "session/guest", { method: "POST", address })).status, 201);
+    for (let index = 0; index < api.GUEST_LIMITS.network; index++) {
+      assert.equal((await call(api.guestSession, "session/guest", { method: "POST", address })).status, 201);
+    }
     const blocked = await call(api.guestSession, "session/guest", { method: "POST", address });
     assert.equal(blocked.status, 429);
     assert.ok(Number(blocked.headers.get("retry-after")) > 0);
   } finally { peer.close(); }
+});
+
+test("guest starts: 40 per network per 10 minutes (a play-test table on one Wi-Fi), at most 5 per install", async () => {
+  assert.equal(api.GUEST_LIMITS.network, 40);
+  const address = nextIp();
+  const install = "install-" + "a".repeat(20);
+  const start = (headers) => api.guestSession(new Request(base + "session/guest", { method: "POST", headers: { "x-wild-client-ip": address, ...headers } }));
+  for (let index = 0; index < 5; index++) assert.equal((await start({ "x-wild-install": install })).status, 201);
+  assert.equal((await start({ "x-wild-install": install })).status, 429, "one install cannot mint explorers");
+  // Other players on the same network are unaffected by that install.
+  for (let index = 0; index < 10; index++) assert.equal((await start({ "x-wild-install": `install-${index}-${"b".repeat(16)}` })).status, 201);
+  // A malformed install id is ignored, not trusted; the network limit still applies.
+  assert.equal((await start({ "x-wild-install": "x" })).status, 201);
 });
 
 test("bearer tokens are separate from browser sessions and can be revoked", async () => {

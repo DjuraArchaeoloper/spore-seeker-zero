@@ -1,0 +1,109 @@
+import { createHash } from "node:crypto";
+import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
+import { base58 } from "@scure/base";
+
+/**
+ * The world-first seal: a Solana devnet Memo transaction that records "this explorer was first to find this species".
+ *
+ *   SPOR-WILD:first:{mint}:{explorerIdHash}:{captureHash}
+ *
+ * The server builds it with its own devnet fee payer (WILD_SEAL_FEE_PAYER, env only) as the fee payer and the player's
+ * saved wallet as a required signer of the memo, so the wallet's signature is the player's consent. The player signs
+ * with Mobile Wallet Adapter signTransactions (never signAndSend); the server checks that the signed message is byte for
+ * byte the one it built and stored, that the player's signature verifies, then adds its own signature and submits.
+ * Devnet only: no SOL of the player's is spent and nothing here can reach mainnet.
+ */
+export const MEMO_PROGRAM = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+export const SEAL_CLUSTER = "devnet" as const;
+/** A devnet blockhash is good for about 60-90 s; the signed transaction must come back well within that. */
+export const SEAL_WINDOW = 75_000;
+/** Below this the fee payer cannot be trusted to pay (5000 lamports a seal); sealing reports unavailable. */
+export const SEAL_MIN_LAMPORTS = 1_000_000;
+
+const short = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
+/** The explorer id is never published; the hash binds the seal to the explorer without revealing it. */
+export const explorerIdHash = (explorerId: string) => short(`spor-wild:explorer:${explorerId}`);
+export const captureHash = (mint: string, explorerId: string, discoveredAt: number) => short(`spor-wild:capture:${mint}:${explorerId}:${discoveredAt}`);
+export const sealMemo = (mint: string, explorerId: string, discoveredAt: number) =>
+  `SPOR-WILD:first:${mint}:${explorerIdHash(explorerId)}:${captureHash(mint, explorerId, discoveredAt)}`;
+export const explorerUrl = (signature: string) => `https://explorer.solana.com/tx/${signature}?cluster=${SEAL_CLUSTER}`;
+
+/** Reads the fee payer from the environment: a base58 secret key or a JSON byte array (solana-keygen format). */
+export function feePayer(env = process.env): Keypair | null {
+  const raw = env.WILD_SEAL_FEE_PAYER?.trim();
+  if (!raw) return null;
+  try {
+    const bytes = raw.startsWith("[") ? Uint8Array.from(JSON.parse(raw) as number[]) : base58.decode(raw);
+    return Keypair.fromSecretKey(bytes);
+  } catch {
+    return null;
+  }
+}
+
+export function sealRpc(env = process.env) {
+  const url = env.WILD_SEAL_RPC?.trim() || "https://api.devnet.solana.com";
+  if (/mainnet/i.test(url)) throw new Error("The world-first seal runs on devnet only.");
+  return url;
+}
+
+/** The unsigned seal transaction; `message` is what both signatures cover and what the server stores. */
+export function buildSeal(payer: PublicKey, player: PublicKey, memo: string, blockhash: string) {
+  const transaction = new Transaction({ feePayer: payer, recentBlockhash: blockhash }).add(new TransactionInstruction({
+    programId: MEMO_PROGRAM, keys: [{ pubkey: player, isSigner: true, isWritable: false }], data: Buffer.from(memo, "utf8"),
+  }));
+  const message = transaction.serializeMessage();
+  const wire = transaction.serialize({ requireAllSignatures: false, verifySignatures: false });
+  return { message: message.toString("base64"), transaction: wire.toString("base64") };
+}
+
+export type SignedSeal = { transaction: Transaction; message: string };
+
+/**
+ * Accepts the wallet-signed transaction only if its message is exactly the stored one and the player's signature over
+ * it verifies. Anything else (another memo, another fee payer, extra instructions, a missing signature) is refused.
+ */
+export function verifySigned(wire: string, stored: { message: string; wallet: string }): SignedSeal | null {
+  let transaction: Transaction;
+  try {
+    const bytes = Buffer.from(wire, "base64");
+    if (bytes.length < 64 || bytes.length > 1232) return null;
+    transaction = Transaction.from(bytes);
+  } catch {
+    return null;
+  }
+  const message = transaction.serializeMessage().toString("base64");
+  if (message !== stored.message) return null;
+  const player = transaction.signatures.find(({ publicKey }) => publicKey.toBase58() === stored.wallet);
+  if (!player?.signature) return null;
+  // verifySignatures(false) checks every signature that is present and allows the fee payer's slot to be empty.
+  if (!transaction.verifySignatures(false)) return null;
+  return { transaction, message };
+}
+
+export type SealNetwork = {
+  blockhash(): Promise<{ blockhash: string; lastValidBlockHeight: number }>;
+  balance(key: PublicKey): Promise<number>;
+  send(raw: Buffer): Promise<string>;
+  confirmed(signature: string, timeoutMs: number): Promise<boolean>;
+};
+
+/** Devnet over JSON-RPC. Tests replace it with a fake. */
+export function devnet(url = sealRpc()): SealNetwork {
+  const connection = new Connection(url, "confirmed");
+  return {
+    blockhash: () => connection.getLatestBlockhash("confirmed"),
+    balance: (key) => connection.getBalance(key, "confirmed"),
+    send: (raw) => connection.sendRawTransaction(raw, { skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 3 }),
+    async confirmed(signature, timeoutMs) {
+      const until = Date.now() + timeoutMs;
+      for (;;) {
+        const { value } = await connection.getSignatureStatuses([signature], { searchTransactionHistory: true });
+        const status = value[0];
+        if (status?.err) return false;
+        if (status && (status.confirmationStatus === "confirmed" || status.confirmationStatus === "finalized")) return true;
+        if (Date.now() > until) return false;
+        await new Promise((done) => setTimeout(done, 1000));
+      }
+    },
+  };
+}

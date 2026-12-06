@@ -7,12 +7,18 @@ import { isCanonicalSolanaAddress } from "../habitat.ts";
  */
 export type ScanResult =
   | { kind: "mint"; mint: string; source: "address" | "solana-pay" }
-  | { kind: "share"; status: "coming-soon" }
+  | { kind: "share"; mint: string; expires: number; signature: string }
   | { kind: "refused"; reason: ScanRefusal; message: string };
 
 export type ScanRefusal =
   | "empty" | "too-long" | "spor-reproduction" | "sol-transfer" | "transaction-request" | "web-link" | "invalid-address"
-  | "invalid-solana-pay" | "unsupported";
+  | "invalid-solana-pay" | "invalid-share" | "unsupported";
+
+/**
+ * "Show to a friend": `spor-wild:c1.<mint>.<expires unix seconds>.<signature>`. Species only, no account data. The
+ * signature is the server's (HMAC, 22 base64url chars); only the server can check it, and it does on every scan.
+ */
+export const SHARE_PATTERN = /^spor-wild:c1\.([1-9A-HJ-NP-Za-km-z]{32,44})\.(\d{10})\.([A-Za-z0-9_-]{22})$/;
 
 export const SCAN_MAX_LENGTH = 1024;
 
@@ -35,7 +41,11 @@ export function parseScan(raw: unknown): ScanResult {
   if (/^spore:/i.test(input)) {
     return refused("spor-reproduction", "That's a SPØR spore for growing a new organism. Open it in the SPØR app, not WILD.");
   }
-  if (/^spor-wild:/i.test(input)) return { kind: "share", status: "coming-soon" };
+  if (/^spor-wild:/i.test(input)) {
+    const share = SHARE_PATTERN.exec(input);
+    if (!share || !isCanonicalSolanaAddress(share[1])) return refused("invalid-share", "That WILD creature code isn't valid. Ask your friend to show it again.");
+    return { kind: "share", mint: share[1], expires: Number(share[2]), signature: share[3] };
+  }
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(input) && /^https?:\/\//i.test(input)) {
     return refused("web-link", "That's a web link. WILD never opens links from QR codes.");
   }

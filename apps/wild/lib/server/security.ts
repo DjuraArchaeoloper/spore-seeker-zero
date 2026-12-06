@@ -112,6 +112,23 @@ export function fieldBinding(request: NextRequest) {
   return value && bindingPattern.test(value) ? value : null;
 }
 
+/** "Show to a friend" lifetime: long enough to hold a phone up to a friend's, short enough that a screenshot goes stale. */
+export const SHARE_LIFETIME_SECONDS = 10 * 60;
+
+/** A server-signed creature code: species only, no account data. Format is parsed by @spore/shared/wild/scan. */
+export function issueCreatureShare(mint: string, nowMs: number) {
+  const expires = Math.floor(nowMs / 1000) + SHARE_LIFETIME_SECONDS;
+  return { payload: `spor-wild:c1.${mint}.${expires}.${sign(`creature-share:c1:${mint}:${expires}`).slice(0, 22)}`, expires };
+}
+
+export function verifyCreatureShare(share: { mint: string; expires: number; signature: string }, nowMs: number) {
+  const now = Math.floor(nowMs / 1000);
+  if (share.expires <= now || share.expires > now + SHARE_LIFETIME_SECONDS + 60) return "expired" as const;
+  const expected = Buffer.from(sign(`creature-share:c1:${share.mint}:${share.expires}`).slice(0, 22));
+  const given = Buffer.from(share.signature);
+  return given.length === expected.length && timingSafeEqual(given, expected) ? "valid" as const : "invalid" as const;
+}
+
 export function issueSighting(binding: string, habitat: Habitat, mint: string, now: number) {
   return `${now}.${sign(`sighting:${binding}:${habitat}:${mint}:${now}`)}`;
 }

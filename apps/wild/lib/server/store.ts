@@ -244,7 +244,15 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS wallet_perks (
     wallet TEXT PRIMARY KEY, sgt_mint TEXT, sgt_checked_at INTEGER, companion TEXT, companion_checked_at INTEGER
   ) STRICT`,
+  // Run 3: a world first sealed on Solana devnet as a Memo transaction (lib/server/seal.ts). One row per species.
+  `CREATE TABLE IF NOT EXISTS world_first_seals (
+    mint TEXT PRIMARY KEY REFERENCES first_discoveries(mint), explorer_id TEXT NOT NULL REFERENCES explorers(id),
+    wallet TEXT NOT NULL, memo TEXT NOT NULL, message TEXT NOT NULL, prepared_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('prepared', 'submitted', 'sealed')), signature TEXT, sealed_at INTEGER
+  ) STRICT`,
 ];
+/** Tables added after schema 3 without a version bump, so a deployment still on 3 keeps opening the shared database. */
+const ADDITIVE_TABLES = ["world_first_seals"];
 
 /** Resolves a store location: libsql/https URLs, file: URLs, a plain path, or ":memory:". */
 function locate(target: string) {
@@ -284,7 +292,7 @@ async function migrate(db: Client, local: boolean) {
   if (local) {
     for (const pragma of ["PRAGMA journal_mode = WAL", "PRAGMA synchronous = FULL"]) await db.execute(pragma).catch(() => undefined);
   }
-  if (version >= SCHEMA_VERSION && metaVersion === SCHEMA_VERSION) return;
+  if (version >= SCHEMA_VERSION && metaVersion === SCHEMA_VERSION && ADDITIVE_TABLES.every((table) => tables.has(table))) return;
   // Additive and idempotent: every statement is CREATE ... IF NOT EXISTS, applied atomically.
   await db.batch([
     ...SCHEMA,
@@ -1153,6 +1161,35 @@ export async function openStore(target: string, authToken?: string) {
         return { wallet: row.wallet, ...await mobileTokenFor(tx, holder.explorer_id, now) };
       });
     },
+    /** The first discovery of a species with the raw explorer id and time, for building its seal. */
+    async firstRecord(mint: string) {
+      return (await one<{ explorer_id: string; discovered_at: number }>(db, `SELECT d.explorer_id, d.discovered_at FROM first_discoveries f
+        JOIN discoveries d ON d.mint = f.mint AND d.explorer_id = f.explorer_id WHERE f.mint = ?`, mint)) ?? null;
+    },
+    async sealOf(mint: string) {
+      return (await one<SealRow>(db, "SELECT * FROM world_first_seals WHERE mint = ?", mint)) ?? null;
+    },
+    /** Stores (or refreshes) the unsigned seal message. A submitted or sealed row is never replaced. */
+    prepareSeal(row: Omit<SealRow, "status" | "signature" | "sealed_at">) {
+      return transaction(async (tx) => {
+        await run(tx, `INSERT INTO world_first_seals VALUES (?, ?, ?, ?, ?, ?, ?, 'prepared', NULL, NULL)
+          ON CONFLICT(mint) DO UPDATE SET wallet = excluded.wallet, memo = excluded.memo, message = excluded.message,
+          prepared_at = excluded.prepared_at, expires_at = excluded.expires_at WHERE world_first_seals.status = 'prepared'`,
+          row.mint, row.explorer_id, row.wallet, row.memo, row.message, row.prepared_at, row.expires_at);
+        return (await one<SealRow>(tx, "SELECT * FROM world_first_seals WHERE mint = ?", row.mint))!;
+      });
+    },
+    /** prepared -> submitted, exactly once per message: a second submit of the same seal loses the race. */
+    async claimSeal(mint: string, message: string, signature: string, now: number) {
+      return await run(db, `UPDATE world_first_seals SET status = 'submitted', signature = ?
+        WHERE mint = ? AND message = ? AND status = 'prepared' AND expires_at > ?`, signature, mint, message, now) === 1;
+    },
+    async releaseSeal(mint: string) {
+      await run(db, "UPDATE world_first_seals SET status = 'prepared', signature = NULL WHERE mint = ? AND status = 'submitted'", mint);
+    },
+    async confirmSeal(mint: string, now: number) {
+      await run(db, "UPDATE world_first_seals SET status = 'sealed', sealed_at = ? WHERE mint = ? AND status = 'submitted'", now, mint);
+    },
     async walletOf(id: string) {
       return (await one<{ wallet: string; linked_at: number }>(db, "SELECT wallet, linked_at FROM explorer_wallets WHERE explorer_id = ?", id)) ?? null;
     },
@@ -1173,6 +1210,10 @@ export async function openStore(target: string, authToken?: string) {
 }
 
 export type WildStore = Awaited<ReturnType<typeof openStore>>;
+export type SealRow = {
+  mint: string; explorer_id: string; wallet: string; memo: string; message: string; prepared_at: number; expires_at: number;
+  status: "prepared" | "submitted" | "sealed"; signature: string | null; sealed_at: number | null;
+};
 
 function configuredTarget() {
   if (process.env.TURSO_DATABASE_URL) return process.env.TURSO_DATABASE_URL;

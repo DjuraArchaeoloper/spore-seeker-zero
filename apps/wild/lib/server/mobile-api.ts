@@ -18,13 +18,26 @@ import { habitatOffer } from "./world.ts";
 type Defer = (task: () => Promise<void>) => void;
 const COLLECTION_PAGE = 48;
 
+/**
+ * Guest starts allowed per network per 10 minutes. Raised from 10 in Run 3: a play-test table or a conference shares one
+ * IP. Abuse protection stays layered: a per-install allowance (the app's random install id), the per-network one, and a
+ * global ceiling.
+ */
+export const GUEST_LIMITS = { network: 40, install: 5, window: 10 * 60_000, globalPerMinute: 300 } as const;
+const installPattern = /^[A-Za-z0-9_-]{16,64}$/;
+
 /** POST session/guest — a guest explorer for a native client. No wallet, account or payment is needed to play. */
 export async function guestSession(request: Request) {
   const now = Date.now();
   try {
     const store = await getStore();
     const network = networkOf(request);
-    if (!await within(store, [[`mobile:guest:${network}`, 10, 10 * 60_000], ["mobile:guest:global", 300, 60_000]], now)) return limited();
+    const install = request.headers.get("x-wild-install");
+    const limits: [string, number, number][] = [
+      [`mobile:guest:${network}`, GUEST_LIMITS.network, GUEST_LIMITS.window], ["mobile:guest:global", GUEST_LIMITS.globalPerMinute, 60_000],
+    ];
+    if (install && installPattern.test(install)) limits.unshift([`mobile:guest:install:${install}`, GUEST_LIMITS.install, GUEST_LIMITS.window]);
+    if (!await within(store, limits, now)) return limited();
     const body = request.headers.get("content-type") ? await readJson(request) : {};
     const invite = typeof body?.invite === "string" ? body.invite : undefined;
     return reply(await store.mobileGuest(now, invite), 201);
