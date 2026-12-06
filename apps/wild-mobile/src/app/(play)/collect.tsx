@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { router, useFocusEffect } from 'expo-router'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { FlatList, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CreatureStill, useCreature } from '@/features/creatures/creature-canvas'
 import { api, type CollectionItem, type HabitatId, type Rarity, type Sighting } from '@/features/game/api'
@@ -12,21 +13,29 @@ import { Body, Card, Display, Pill, PrimaryButton } from '@/features/look/ui'
 type Slot = { mint: string; name: string; symbol: string; rarity: Rarity; habitat: HabitatId; favorite: boolean; owned: boolean; sighting?: Sighting }
 type Filter = { habitat: HabitatId | null; rarity: Rarity | null; favorites: boolean }
 const RARITIES: Rarity[] = ['Elusive', 'Uncommon', 'Common']
+/** The catch whose landing already played, so it plays once per catch, not on every album visit. */
+let landed = ''
 
 /**
  * The album: what you own as die-cut stickers, and the species out in the wild right now as silhouettes to chase.
  */
 export default function Collect() {
-  const { collection, world, refreshCollection, nextSighting, begin } = useGame()
+  const { collection, world, refreshCollection, nextSighting, begin, lastCatch } = useGame()
   const { width } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const [more, setMore] = useState<CollectionItem[]>([])
   const [page, setPage] = useState(1)
   const [filter, setFilter] = useState<Filter>({ habitat: null, rarity: null, favorites: false })
+  const [fresh, setFresh] = useState<string | null>(null)
   useFocusEffect(useCallback(() => {
     flags.set('collectHint', false)
     void refreshCollection()
-  }, [refreshCollection]))
+    const key = lastCatch ? `${lastCatch.species.mint}:${lastCatch.progress.total}` : ''
+    if (key && key !== landed) {
+      landed = key
+      setFresh(lastCatch?.species.mint ?? null)
+    } else setFresh(null)
+  }, [refreshCollection, lastCatch]))
 
   const loadMore = async () => {
     if (!collection?.more || page > 50) return
@@ -109,7 +118,7 @@ export default function Collect() {
             <Body size={13} style={{ textAlign: 'center' }}>{filter.favorites ? 'Open a species and tap the star to keep it here.' : 'Try another filter.'}</Body>
           </Card>
         }
-        renderItem={({ item }) => <AlbumSlot slot={item} size={cell} onPress={() => open(item)} />}
+        renderItem={({ item }) => <AlbumSlot slot={item} size={cell} onPress={() => open(item)} fresh={item.owned && item.mint === fresh} />}
         ListFooterComponent={collected === 0 ? (
           <View style={{ marginTop: 10 }}>
             <PrimaryButton label="Catch your first" onPress={() => { const s = nextSighting(); if (s) { begin(s); router.push('/encounter') } }} />
@@ -120,8 +129,24 @@ export default function Collect() {
   )
 }
 
-function AlbumSlot({ slot, size, onPress }: { slot: Slot; size: number; onPress: () => void }) {
+/** The sticker you just caught drops into its slot with weight and a brief glow: the last beat of encounter -> reveal -> album. */
+function useLanding(fresh: boolean) {
+  const drop = useSharedValue(fresh ? 0 : 1)
+  const glow = useSharedValue(0)
+  useEffect(() => {
+    if (!fresh) return
+    drop.value = 0
+    drop.value = withDelay(220, withSpring(1, { damping: 11, stiffness: 180, mass: 0.9 }))
+    glow.value = withDelay(380, withSequence(withTiming(1, { duration: 160 }), withTiming(0, { duration: 1400, easing: Easing.out(Easing.quad) })))
+  }, [fresh, drop, glow])
+  const style = useAnimatedStyle(() => ({ opacity: Math.min(1, drop.value * 2), transform: [{ translateY: (1 - drop.value) * -60 }, { scale: 1.25 - drop.value * 0.25 }, { rotate: `${(1 - drop.value) * -8}deg` }] }))
+  const ring = useAnimatedStyle(() => ({ opacity: glow.value, transform: [{ scale: 1 + (1 - glow.value) * 0.12 }] }))
+  return { style, ring }
+}
+
+function AlbumSlot({ slot, size, onPress, fresh = false }: { slot: Slot; size: number; onPress: () => void; fresh?: boolean }) {
   const creature = useCreature(slot.mint)
+  const landing = useLanding(fresh)
   const rarity = look.rarity[slot.rarity]
   const label = slot.owned ? symbolOf(slot.symbol) : '???'
   const catchable = !slot.owned && slot.sighting?.catchable
@@ -131,7 +156,10 @@ function AlbumSlot({ slot, size, onPress }: { slot: Slot; size: number; onPress:
       style={{ width: size, height: size * 1.22, borderRadius: 18, backgroundColor: slot.owned ? look.card : 'rgba(255,255,255,0.45)',
         borderWidth: slot.owned ? look.outline : 2, borderColor: slot.owned ? look.ink : '#D8C3A3', borderStyle: slot.owned ? 'solid' : 'dashed',
         alignItems: 'center', justifyContent: 'center', overflow: 'visible' }}>
-      <CreatureStill creature={creature} size={size * 0.98} mode={slot.owned ? 'sticker' : 'silhouette'} sheen={slot.owned ? rarity.sheen : []} silhouette="#E2CFAF" />
+      {fresh ? <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: -5, left: -5, right: -5, bottom: -5, borderRadius: 22, borderWidth: 4, borderColor: '#FFC21A' }, landing.ring]} /> : null}
+      <Animated.View style={landing.style}>
+        <CreatureStill creature={creature} size={size * 0.98} mode={slot.owned ? 'sticker' : 'silhouette'} sheen={slot.owned ? rarity.sheen : []} silhouette="#E2CFAF" />
+      </Animated.View>
       <View style={{ position: 'absolute', bottom: 8, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
         {slot.owned ? <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: rarity.fill, borderWidth: 1.5, borderColor: look.ink }} /> : null}
         <Text numberOfLines={1} style={{ fontFamily: look.textHeavy, fontSize: 13, color: slot.owned ? look.ink : '#B89F7C', maxWidth: size - 26 }}>{label}</Text>

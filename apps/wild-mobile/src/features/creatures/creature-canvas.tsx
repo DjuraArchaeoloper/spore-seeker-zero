@@ -44,35 +44,92 @@ function fieldPosition(seed: number, i: number, count: number, t: number, width:
   const lane = (i + 0.5) / count
   const speed = 0.16 + fraction(seed * 7.3) * 0.12
   const drift = Math.sin(t * speed + seed * 3)
+  const depth = fraction(lane * 0.61 + seed * 0.21)
   return {
     x: width * (0.1 + 0.8 * fraction(lane + seed * 0.37)) + drift * width * 0.12,
-    y: height * (top + (bottom - top) * fraction(lane * 0.61 + seed * 0.21)) + Math.sin(t * speed * 1.7 + seed) * height * 0.025,
+    y: height * (top + (bottom - top) * depth) + Math.sin(t * speed * 1.7 + seed) * height * 0.025,
     heading: Math.cos(t * speed + seed * 3) >= 0 ? 1 : -1,
-    size: radius * (0.82 + fraction(seed * 2.1) * 0.36),
+    // Nearer (lower) creatures are larger: a depth cue that sits them in the scene instead of on a flat plane.
+    size: radius * (0.82 + fraction(seed * 2.1) * 0.36) * (0.78 + depth * 0.44),
+    depth,
   }
 }
 
+/** Habitat light for grounding creatures: rim from the upper left, a slight environment bounce, a contact shadow. */
+export type CreatureLight = { rim: string; bounce: string; bounceAmount: number }
+
+/** Paints for grounded creatures. Built once per light; shared with the UI thread. */
+export function useLightPaints(light: CreatureLight | undefined) {
+  return useMemo(() => {
+    if (!light) return null
+    const shadow = Skia.Paint()
+    shadow.setShader(Skia.Shader.MakeRadialGradient({ x: 0, y: 0 }, 1,
+      [Skia.Color('rgba(0,0,0,0.42)'), Skia.Color('rgba(0,0,0,0.16)'), Skia.Color('rgba(0,0,0,0)')], [0, 0.55, 1], TileMode.Clamp))
+    const rim = Skia.Paint()
+    rim.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color(light.rim), BlendMode.SrcIn))
+    rim.setAlphaf(0.8)
+    const body = Skia.Paint()
+    const [r, g, b] = Array.from(Skia.Color(light.bounce))
+    const a = light.bounceAmount
+    body.setColorFilter(Skia.ColorFilter.MakeMatrix([1 - a, 0, 0, 0, a * r, 0, 1 - a, 0, 0, a * g, 0, 0, 1 - a, 0, a * b, 0, 0, 0, 1, 0]))
+    return { shadow, rim, body }
+  }, [light?.rim, light?.bounce, light?.bounceAmount]) // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** Draws one creature grounded in the scene: contact shadow below, rim light sliver behind, environment-tinted body. */
+export function paintGrounded(canvas: ReturnType<ReturnType<typeof Skia.PictureRecorder>['beginRecording']>, creature: LoadedCreature,
+  x: number, y: number, size: number, heading: number, t: number, plain: ReturnType<typeof Skia.Paint>,
+  paints: ReturnType<typeof useLightPaints>, reduced: boolean, shadowDrop = 1.05) {
+  'worklet'
+  if (!paints) {
+    paintCreature(canvas, creature, x, y, size, heading, t, plain, 1, 'field', reduced)
+    return
+  }
+  canvas.save()
+  canvas.translate(x, y + size * shadowDrop)
+  canvas.scale(size * 0.95, size * 0.2)
+  canvas.drawCircle(0, 0, 1, paints.shadow)
+  canvas.restore()
+  const rimOffset = Math.max(1.5, size * 0.045)
+  paintCreature(canvas, creature, x - rimOffset, y - rimOffset, size, heading, t, paints.rim, 1, 'field', reduced)
+  paintCreature(canvas, creature, x, y, size, heading, t, paints.body, 1, 'field', reduced)
+}
+
 /**
- * A living field: each creature wanders on its own path (seeded from its genome), facing where it swims.
+ * A living field: each creature wanders on its own path (seeded from its genome), facing where it swims, drawn back
+ * to front with depth scale, and (given the habitat light) grounded with a contact shadow, rim light and bounce.
  * The whole scene is one Skia picture rebuilt on the UI thread every frame. With onPick, tapping a creature picks it.
  */
-export function CreatureScene({ creatures, width, height, radius = 46, top = 0.18, bottom = 0.86, onPick }: {
+export function CreatureScene({ creatures, width, height, radius = 46, top = 0.18, bottom = 0.86, onPick, light }: {
   creatures: LoadedCreature[]; width: number; height: number; radius?: number; top?: number; bottom?: number
-  onPick?: (creature: LoadedCreature) => void
+  onPick?: (creature: LoadedCreature) => void; light?: CreatureLight
 }) {
   const focused = useFocused()
   const clock = useClock()
   const reduced = useReducedMotion()
   const paint = useMemo(() => Skia.Paint(), [])
+  const paints = useLightPaints(light)
   const picture = useDerivedValue(() => {
     const recorder = Skia.PictureRecorder()
     const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, width, height))
     const t = reduced ? 0 : clock.value / 1000
     const count = creatures.length
+    // Back to front by y. An insertion sort: callbacks passed to Array.sort are not worklets on the UI runtime.
+    const order: { i: number; y: number }[] = []
     for (let i = 0; i < count; i++) {
-      const creature = creatures[i]
-      const at = fieldPosition(creature.rig.phase, i, count, t, width, height, top, bottom, radius)
-      paintCreature(canvas, creature, at.x, at.y, at.size, at.heading, t + creature.rig.phase, paint, 1, 'field', reduced)
+      const at = fieldPosition(creatures[i].rig.phase, i, count, t, width, height, top, bottom, radius)
+      let k = order.length
+      order.push({ i, y: at.y })
+      while (k > 0 && order[k - 1].y > at.y) {
+        order[k] = order[k - 1]
+        k--
+      }
+      order[k] = { i, y: at.y }
+    }
+    for (let k = 0; k < count; k++) {
+      const creature = creatures[order[k].i]
+      const at = fieldPosition(creature.rig.phase, order[k].i, count, t, width, height, top, bottom, radius)
+      paintGrounded(canvas, creature, at.x, at.y, at.size, at.heading, t + creature.rig.phase, paint, paints, reduced)
     }
     return recorder.finishRecordingAsPicture()
   })
@@ -153,19 +210,23 @@ export function drawArt(canvas: ReturnType<ReturnType<typeof Skia.PictureRecorde
 }
 
 /** One creature, animated on the UI thread, as plain art, a die-cut sticker, or a silhouette. */
-export function CreatureArt({ creature, size, mode = 'plain', sheen = [], silhouette = '#3A2410', animated = true, heading = 1 }: {
+export function CreatureArt({ creature, size, mode = 'plain', sheen = [], silhouette = '#3A2410', animated = true, heading = 1, light }: {
   creature: LoadedCreature | null; size: number; mode?: ArtMode; sheen?: string[]; silhouette?: string; animated?: boolean
-  heading?: number
+  heading?: number; light?: CreatureLight
 }) {
   const focused = useFocused()
   const clock = useClock()
   const reduced = useReducedMotion()
   const active = animated && !reduced
+  const paints = useLightPaints(light)
+  const plain = useMemo(() => Skia.Paint(), [])
   // Always a valid picture (empty until the art is loaded): Skia rejects a null picture mid-frame.
   const picture = useDerivedValue<SkPicture>(() => {
     const recorder = Skia.PictureRecorder()
     const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, size, size))
-    if (creature) drawArt(canvas, creature, size, active ? clock.value / 1000 : 0, mode, sheen, silhouette, active, heading)
+    const t = active ? clock.value / 1000 : 0
+    if (creature && paints && mode === 'plain') paintGrounded(canvas, creature, size / 2, size * 0.46, size * 0.4, heading, t, plain, paints, !active, 1.12)
+    else if (creature) drawArt(canvas, creature, size, t, mode, sheen, silhouette, active, heading)
     return recorder.finishRecordingAsPicture()
   })
   if (!focused) return <View style={{ width: size, height: size }} />

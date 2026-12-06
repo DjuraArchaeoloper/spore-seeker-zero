@@ -1,9 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useState } from 'react'
-import { ActivityIndicator, RefreshControl, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import { RefreshControl, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { api, isOffline, type BoardRow, type Compete as CompeteData, type Target } from '@/features/game/api'
+import { LoadingCreature } from '@/features/look/loading'
 import { look, symbolOf, timeLeft } from '@/features/look/tokens'
 import { Body, Card, Display, Notice, Pill, StampBadge, TextButton } from '@/features/look/ui'
 
@@ -70,7 +71,7 @@ export default function Compete() {
       contentContainerStyle={{ paddingTop: insets.top + 16, paddingHorizontal: 20, paddingBottom: 40, gap: 14 }}>
       <Display size={38}>Compete</Display>
       {error ? <Notice tone="warn" text={error} action="Retry" onAction={() => void load()} /> : null}
-      {!data && !error ? <ActivityIndicator color={look.ink} /> : null}
+      {!data && !error ? <LoadingCreature label="Reading the standings…" /> : null}
       {data ? (
         <>
           <Card style={{ gap: 8 }}>

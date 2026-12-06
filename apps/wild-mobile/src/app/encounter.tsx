@@ -13,9 +13,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CreatureArt, useCreature } from '@/features/creatures/creature-canvas'
 import { api, ApiError, isOffline, type Grant } from '@/features/game/api'
 import { flags, useGame } from '@/features/game/game-provider'
+import { play, stop } from '@/features/look/sound'
 import { showTab } from '@/features/game/navigation'
 import { look } from '@/features/look/tokens'
-import { Backdrop, Display } from '@/features/look/ui'
+import { Display, sceneText } from '@/features/look/ui'
+import { HabitatScene } from '@/features/world/habitat-scene'
+import { world as habitatWorld } from '@/features/world/world'
 
 const HOLD_MS = 1400
 const RING = 220
@@ -40,6 +43,7 @@ export default function Encounter() {
   const pulse = useSharedValue(0)
   const wobble = useSharedValue(0)
   const ghost = useSharedValue(0)
+  const snap = useSharedValue(0)
   const holding = useRef(false)
   const opened = useRef<string | null>(null)
 
@@ -61,6 +65,7 @@ export default function Encounter() {
     if (!sighting || opened.current === sighting.mint) return
     opened.current = sighting.mint
     fill.value = 0
+    snap.value = 0
     setMessage(null)
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a new encounter resets its grant
     if (encounter?.grant && encounter.grant.mint === sighting.mint) setGrant(encounter.grant)
@@ -68,7 +73,7 @@ export default function Encounter() {
       setGrant(null)
       void openGrant(sighting.mint, sighting.habitat)
     }
-  }, [sighting, encounter?.grant, openGrant, fill])
+  }, [sighting, encounter?.grant, openGrant, fill, snap])
 
   // The target ring breathes; the ghost finger demonstrates press-and-hold on a loop until it is learned.
   useEffect(() => {
@@ -94,7 +99,8 @@ export default function Encounter() {
   const ghostEnd = useDerivedValue(() => (ghost.value <= 1 ? 0 : Math.min(1, ghost.value - 1) * 0.72))
   const ghostRing = useDerivedValue(() => (ghost.value > 1 && ghost.value < 2.6 && fill.value === 0 ? 0.45 : 0))
   const pulseStyle = useAnimatedStyle(() => ({ opacity: (1 - pulse.value) * 0.65 * (1 - fill.value), transform: [{ scale: 1 + pulse.value * 0.32 }] }))
-  const body = useAnimatedStyle(() => ({ transform: [{ rotate: `${wobble.value * 4}deg` }, { scale: 1 - fill.value * 0.08 }] }))
+  // On a catch the creature is pulled toward the player (grows, lifts) so the reveal reads as the same creature arriving.
+  const body = useAnimatedStyle(() => ({ transform: [{ translateY: -snap.value * 40 }, { rotate: `${wobble.value * 4 * (1 - snap.value)}deg` }, { scale: 1 - fill.value * 0.08 + snap.value * 0.3 }] }))
   const finger = useAnimatedStyle(() => {
     const down = Math.min(1, ghost.value)
     const lift = ghost.value > 2 ? Math.min(1, ghost.value - 2) : 0
@@ -117,9 +123,13 @@ export default function Encounter() {
       const result = await api.capture(grant.grant)
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy)
+      stop('hold')
+      play('catch')
       flags.set('holdLearned', true)
       caught(result)
-      showTab('/reveal')
+      cancelAnimation(wobble)
+      snap.value = withTiming(1, { duration: 240, easing: Easing.in(Easing.cubic) })
+      setTimeout(() => showTab('/reveal'), 220)
     } catch (error) {
       setBusy(false)
       fill.value = withTiming(0, { duration: 300 })
@@ -140,6 +150,7 @@ export default function Encounter() {
     setMessage(null)
     setGuide(false)
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+    play('hold', 0.7)
     wobble.value = withRepeat(withSequence(withTiming(1, { duration: 90 }), withTiming(-1, { duration: 90 })), -1, true)
     fill.value = withTiming(1, { duration: HOLD_MS * (1 - fill.value), easing: Easing.linear }, (done) => {
       if (done) runOnJS(complete)()
@@ -152,6 +163,7 @@ export default function Encounter() {
     cancelAnimation(wobble)
     wobble.value = withSpring(0)
     if (fill.value < 1) {
+      stop('hold')
       fill.value = withTiming(0, { duration: 450 })
       setMessage(background ? 'You let go. Hold again when ready.' : 'So close! Keep holding until the ring closes.')
       if (!flags.get('holdLearned')) setGuide(true)
@@ -185,7 +197,7 @@ export default function Encounter() {
   const prompt = message ?? (grant ? (guide ? 'Press and hold the ring' : 'Press and hold to catch') : 'Getting closer…')
   return (
     <View style={{ flex: 1, backgroundColor: look.paper }}>
-      <Backdrop width={width} height={height} accent={habitat.color} horizon={0.6} />
+      <HabitatScene habitat={sighting.habitat} width={width} height={height} mood="encounter" focus={{ x: 0.5, y: 0.44 }} />
       <View style={{ paddingTop: insets.top + 8, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
         <Pressable onPress={leave} accessibilityRole="button" accessibilityLabel="Leave this encounter"
           style={{ width: 52, height: 52, alignItems: 'center', justifyContent: 'center' }}>
@@ -194,19 +206,19 @@ export default function Encounter() {
           </View>
         </Pressable>
         <View style={{ flex: 1, paddingTop: 6, gap: 2 }}>
-          <Text style={{ fontFamily: look.textHeavy, fontSize: 13, color: look.ink, letterSpacing: 1 }}>
-            {encounter?.grant ? 'FROM YOUR SCAN' : habitat.label.toUpperCase()} · {habitat.plain.toUpperCase()}
+          <Text style={[{ fontFamily: look.textHeavy, fontSize: 13, letterSpacing: 1 }, sceneText]}>
+            {encounter?.grant ? ((encounter.grant as { source?: string }).source === 'friend' ? 'FROM A FRIEND' : 'FROM YOUR SCAN') : habitat.label.toUpperCase()} · {habitat.plain.toUpperCase()}
           </Text>
-          <Display size={32}>A wild creature appeared!</Display>
+          <Display size={32} style={sceneText}>A wild creature appeared!</Display>
         </View>
       </View>
       <Pressable onPressIn={hold} onPressOut={() => release()} accessible={false} style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
         <Animated.View style={body}>
-          <CreatureArt creature={creature} size={art} heading={-1} />
+          <CreatureArt creature={creature} size={art} heading={-1} light={{ rim: habitatWorld[sighting.habitat].rim, bounce: habitatWorld[sighting.habitat].bounce.color, bounceAmount: habitatWorld[sighting.habitat].bounce.amount }} />
         </Animated.View>
       </Pressable>
       <View style={{ alignItems: 'center', paddingBottom: insets.bottom + 18, gap: 6 }}>
-        <Text accessibilityLiveRegion="polite" style={{ fontFamily: look.textHeavy, fontSize: 19, color: look.ink, minHeight: 26, textAlign: 'center', paddingHorizontal: 20 }}>
+        <Text accessibilityLiveRegion="polite" style={[{ fontFamily: look.textHeavy, fontSize: 19, minHeight: 26, textAlign: 'center', paddingHorizontal: 20 }, sceneText]}>
           {prompt}
         </Text>
         {escaped ? (
@@ -219,8 +231,8 @@ export default function Encounter() {
             style={{ width: RING, height: RING, alignItems: 'center', justifyContent: 'center', opacity: grant ? 1 : 0.55 }}>
             <Animated.View style={[{ position: 'absolute', width: RING - 50, height: RING - 50, borderRadius: RING, borderWidth: 7, borderColor: look.primary }, pulseStyle]} />
             <Canvas style={{ position: 'absolute', width: RING, height: RING }} pointerEvents="none">
-              <Circle cx={RING / 2} cy={RING / 2} r={RING / 2 - 18} color={look.ink} style="stroke" strokeWidth={20} />
-              <Circle cx={RING / 2} cy={RING / 2} r={RING / 2 - 18} color={look.card} style="stroke" strokeWidth={14} />
+              <Circle cx={RING / 2} cy={RING / 2} r={RING / 2 - 18} color="rgba(0,0,0,0.35)" style="stroke" strokeWidth={20} />
+              <Circle cx={RING / 2} cy={RING / 2} r={RING / 2 - 18} color="rgba(255,255,255,0.32)" style="stroke" strokeWidth={14} />
               <Path path={ring} color={look.primary} style="stroke" strokeWidth={14} strokeCap="round" start={0} end={ghostEnd} opacity={ghostRing} />
               <Path path={ring} color={look.primary} style="stroke" strokeWidth={14} strokeCap="round" start={0} end={end} />
             </Canvas>

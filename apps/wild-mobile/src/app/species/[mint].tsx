@@ -3,14 +3,17 @@ import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CreatureArt, useCreature } from '@/features/creatures/creature-canvas'
 import { api, isOffline, type Observation, type SpeciesDetail } from '@/features/game/api'
 import { useGame } from '@/features/game/game-provider'
+import { LoadingCreature } from '@/features/look/loading'
 import { look, relativeTime, shortAddress, symbolOf } from '@/features/look/tokens'
 import { Attribution, Body, Card, Chip, DISCLAIMER, Display, Notice, PrimaryButton } from '@/features/look/ui'
 import { shareCard } from '@/features/share/share-card'
+import { SealCard } from '@/features/seal/seal-card'
+import { FriendQr } from '@/features/share/friend-qr'
 
 // Hermes ignores Intl's compact notation, so dollars are compacted by hand: $14.4M, $242.4M, $9.1K.
 const usd = {
@@ -46,6 +49,7 @@ export default function Species() {
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [sharing, setSharing] = useState(false)
+  const [showQr, setShowQr] = useState(false)
   const held = collection?.items.find((item) => item.mint === mint)
   const favorite = held?.favorite ?? false
 
@@ -113,7 +117,7 @@ export default function Species() {
         </View>
 
         {error ? <Notice tone="warn" text={error} action="Retry" onAction={() => void load()} /> : null}
-        {!detail && !error ? <ActivityIndicator color={look.ink} /> : null}
+        {!detail && !error ? <LoadingCreature label="Looking it up…" /> : null}
 
         {species ? (
           <>
@@ -144,6 +148,7 @@ export default function Species() {
                   : `First found by ${finder.handle ? `@${finder.handle}` : 'another explorer'} ${relativeTime(finder.discoveredAt)}.`) : 'Nobody has caught this one yet.'}
               </Body>
             </Card>
+            {finder ? <SealCard mint={mint} /> : null}
 
             <Card style={{ gap: 4 }}>
               <Text style={{ fontFamily: look.textHeavy, fontSize: 17, color: look.ink }}>What sets its mood</Text>
@@ -185,6 +190,9 @@ export default function Species() {
 
             {held ? <PrimaryButton label={sharing ? 'Drawing your card…' : 'Share card'} disabled={sharing || !creature} onPress={() => void share()}
               icon={<Ionicons name="share-social" size={22} color="#FFFFFF" />} /> : null}
+            {held && showQr ? <FriendQr mint={mint} name={detail?.species.name ?? held.name} onClose={() => setShowQr(false)} /> : null}
+            {held && !showQr ? <PrimaryButton label="Show to a friend" color={look.card} ink={look.ink} onPress={() => setShowQr(true)}
+              icon={<Ionicons name="qr-code" size={22} color={look.ink} />} /> : null}
             <Body size={12}>{DISCLAIMER}</Body>
           </>
         ) : null}

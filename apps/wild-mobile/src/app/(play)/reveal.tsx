@@ -1,19 +1,28 @@
+import { Canvas, Circle, RadialGradient, vec } from '@shopify/react-native-skia'
 import * as Haptics from 'expo-haptics'
 import { router } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { ScrollView, Text, View, useWindowDimensions } from 'react-native'
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated'
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CreatureArt, useCreature } from '@/features/creatures/creature-canvas'
 import { flags, useGame } from '@/features/game/game-provider'
 import { nextObjective } from '@/features/game/objective'
 import { Confetti } from '@/features/look/confetti'
 import { look, relativeTime, symbolOf } from '@/features/look/tokens'
-import { Attribution, Backdrop, Body, Card, Chip, DISCLAIMER, Display, PrimaryButton, TextButton, usePop } from '@/features/look/ui'
+import { play } from '@/features/look/sound'
+import { Attribution, Body, Card, Chip, DISCLAIMER, Display, PrimaryButton, sceneText, StampBadge, TextButton, usePop } from '@/features/look/ui'
+import { world as habitatWorld } from '@/features/world/world'
+import { HabitatScene } from '@/features/world/habitat-scene'
+import { SealCard } from '@/features/seal/seal-card'
 
 /**
  * 00:20 – 00:30. The catch, named by the real token, as a die-cut holo sticker slapped into the album; then the
  * count, the next objective from the server's progression, and one button: Catch another. The nav is visible from here.
+ *
+ * Choreography (docs/design/POLISH.md): anticipation (a glow charges and shakes, 0-520 ms) -> burst (flash + haptic)
+ * -> the sticker drops with weight (spring, thud, sound ~780 ms) -> the stats tick in one by one -> the CTA. A world
+ * first adds rainbow foil, a gold WORLD FIRST stamp slammed onto the card, confetti and the bigger sound.
  */
 export default function Reveal() {
   const { lastCatch, nextSighting, begin, me } = useGame()
@@ -22,23 +31,43 @@ export default function Reveal() {
   const creature = useCreature(lastCatch?.species.mint)
   const slap = useSharedValue(0)
   const fold = useSharedValue(1)
-  const title = usePop(60)
-  const footer = usePop(700)
+  const charge = useSharedValue(0)
+  const flash = useSharedValue(0)
+  const stamp = useSharedValue(0)
+  const title = usePop(560)
+  const chips = usePop(950)
+  const words = usePop(1050)
+  const statusPop = usePop(1150)
+  const fact = usePop(1250)
+  const footer = usePop(1600)
   const [askSave, setAskSave] = useState(false)
+  const [burst, setBurst] = useState(false)
   const key = lastCatch ? `${lastCatch.species.mint}:${lastCatch.progress.total}` : ''
 
   useEffect(() => {
     if (!lastCatch) return
     // Peel and pop: the sticker comes in lifted and tilted, slaps flat onto the page (heavy tick), its corner settles.
+    const first = lastCatch.worldFirst
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a new catch restarts the burst
+    setBurst(false)
     slap.value = 0
     fold.value = 1
-    slap.value = withDelay(160, withSpring(1, { damping: 11, stiffness: 210, mass: 0.7 }))
-    fold.value = withDelay(620, withTiming(0, { duration: 380, easing: Easing.out(Easing.back(2)) }))
-    const thud = setTimeout(() => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy), 330)
+    charge.value = 0
+    stamp.value = 0
+    charge.value = withSequence(withTiming(1, { duration: 520, easing: Easing.in(Easing.quad) }), withTiming(0, { duration: 1 }))
+    flash.value = withDelay(520, withSequence(withTiming(1, { duration: 70 }), withTiming(0, { duration: 260 })))
+    slap.value = withDelay(560, withSpring(1, { damping: 10, stiffness: 190, mass: 0.9 }))
+    fold.value = withDelay(1050, withTiming(0, { duration: 380, easing: Easing.out(Easing.back(2)) }))
+    if (first) stamp.value = withDelay(1300, withSpring(1, { damping: 9, stiffness: 260, mass: 0.6 }))
+    const timers = [
+      setTimeout(() => { void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); setBurst(true) }, 520),
+      setTimeout(() => { void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy); play(first ? 'worldFirst' : 'reveal') }, 780),
+      ...(first ? [setTimeout(() => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success), 1360)] : []),
+    ]
     // After the third catch, offer once to save the collection to a wallet.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-free: derived once per catch
     setAskSave(lastCatch.progress.total >= 3 && !me?.wallet && !flags.get('savePrompted'))
-    return () => clearTimeout(thud)
+    return () => timers.forEach(clearTimeout)
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const cardStyle = useAnimatedStyle(() => ({
@@ -52,6 +81,12 @@ export default function Reveal() {
     transform: [{ translateY: 6 + (1 - slap.value) * 30 }, { scale: 1 - (1 - slap.value) * 0.08 }],
   }))
   const cornerStyle = useAnimatedStyle(() => ({ transform: [{ scale: fold.value }], opacity: fold.value }))
+  const chargeStyle = useAnimatedStyle(() => ({
+    opacity: charge.value,
+    transform: [{ translateX: Math.sin(charge.value * 60) * 6 * charge.value }, { scale: 0.4 + charge.value * 0.9 }],
+  }))
+  const flashStyle = useAnimatedStyle(() => ({ opacity: flash.value * 0.85 }))
+  const stampStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, stamp.value * 2), transform: [{ scale: 2.4 - stamp.value * 1.4 }, { rotate: '-14deg' }] }))
 
   if (!lastCatch) {
     return (
@@ -69,7 +104,9 @@ export default function Reveal() {
   const status = lastCatch.worldFirst
     ? 'World first! No explorer had caught this one before you.'
     : `First found by ${finder.handle ? `@${finder.handle}` : 'another explorer'} ${relativeTime(finder.discoveredAt)}.`
-  const sheen = rarity.sheen
+  // World firsts always get the rainbow foil, whatever their rarity.
+  const sheen = lastCatch.worldFirst ? look.rarity.Elusive.sheen : rarity.sheen
+  const glow = habitatWorld[lastCatch.habitat].glow
   const art = Math.min(width - 170, 176)
 
   const another = () => {
@@ -86,10 +123,10 @@ export default function Reveal() {
 
   return (
     <View style={{ flex: 1, backgroundColor: look.paper }}>
-      <Backdrop width={width} height={height} accent={habitat.color} horizon={0.72} />
+      <HabitatScene habitat={lastCatch.habitat} width={width} height={height} mood="reveal" />
       <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingHorizontal: 20, paddingBottom: 12 }}>
         <Animated.View style={[{ alignItems: 'center' }, title]}>
-          <Display size={38} lines={1} fit style={{ textAlign: 'center' }}>{`You caught ${symbolOf(species.symbol)}!`}</Display>
+          <Display size={38} lines={1} fit style={[{ textAlign: 'center' }, sceneText]}>{`You caught ${symbolOf(species.symbol)}!`}</Display>
         </Animated.View>
 
         <View style={{ marginTop: 14 }}>
@@ -109,25 +146,48 @@ export default function Reveal() {
                     <Text numberOfLines={1} style={{ fontFamily: look.textHeavy, fontSize: 14, color: '#FFFFFF' }}>{symbolOf(species.symbol)}</Text>
                   </View>
                 </View>
-                <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                <Animated.View style={[{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }, chips]}>
                   <Chip label={species.rarity} fill={rarity.fill} ink={rarity.ink} />
                   {lastCatch.worldFirst ? <Chip label="World first" fill={look.primary} ink={look.primaryInk} /> : null}
                   <Chip label={habitat.short} fill={habitat.color} />
-                </View>
-                <Body size={14} color={look.ink}>{lastCatch.rarityWords}</Body>
-                <Body size={14} bold color={look.ink}>{status}</Body>
-                {species.fact ? (
-                  <View style={{ backgroundColor: look.paper, borderRadius: 14, padding: 12, gap: 2 }}>
-                    <Body size={15} bold color={look.ink}>{species.fact.text}</Body>
-                    <Attribution time={`Seen ${relativeTime(species.fact.observedAt)}`} />
-                  </View>
-                ) : null}
-                <Body size={12}>{DISCLAIMER}</Body>
+                </Animated.View>
+                <Animated.View style={words}><Body size={14} color={look.ink}>{lastCatch.rarityWords}</Body></Animated.View>
+                <Animated.View style={statusPop}><Body size={14} bold color={look.ink}>{status}</Body></Animated.View>
+                <Animated.View style={[{ gap: 6 }, fact]}>
+                  {species.fact ? (
+                    <View style={{ backgroundColor: look.paper, borderRadius: 14, padding: 12, gap: 2 }}>
+                      <Body size={15} bold color={look.ink}>{species.fact.text}</Body>
+                      <Attribution time={`Seen ${relativeTime(species.fact.observedAt)}`} />
+                    </View>
+                  ) : null}
+                  <Body size={12}>{DISCLAIMER}</Body>
+                </Animated.View>
               </View>
             </Card>
           </Animated.View>
+          {lastCatch.worldFirst ? (
+            <Animated.View pointerEvents="none" style={[{ position: 'absolute', right: -6, top: -18 }, stampStyle]}>
+              <StampBadge size={104} fill="#FFD23F">
+                <Text style={{ fontFamily: look.display, fontSize: 17, lineHeight: 18, color: look.ink, textAlign: 'center', includeFontPadding: false }}>{'WORLD\nFIRST'}</Text>
+              </StampBadge>
+            </Animated.View>
+          ) : null}
+          {/* Anticipation: the habitat's light gathers and shakes where the sticker is about to land. */}
+          <Animated.View pointerEvents="none" style={[{ position: 'absolute', alignSelf: 'center', top: 8, width: art * 1.6, height: art * 1.6 }, chargeStyle]}>
+            <Canvas style={{ width: art * 1.6, height: art * 1.6 }}>
+              <Circle cx={art * 0.8} cy={art * 0.8} r={art * 0.8}>
+                <RadialGradient c={vec(art * 0.8, art * 0.8)} r={art * 0.8} colors={['#FFFFFF', glow, 'rgba(255,255,255,0)']} positions={[0, 0.35, 1]} />
+              </Circle>
+            </Canvas>
+          </Animated.View>
         </View>
+        {lastCatch.worldFirst ? (
+          <Animated.View style={[{ marginTop: 14 }, footer]}>
+            <SealCard mint={lastCatch.species.mint} compact />
+          </Animated.View>
+        ) : null}
       </ScrollView>
+      <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, width, height, backgroundColor: '#FFFFFF' }, flashStyle]} />
 
       {/* Bottom padding keeps the raised Scan button clear of the primary button. */}
       <Animated.View style={[{ paddingHorizontal: 20, paddingBottom: 46, gap: 10 }, footer]}>
@@ -156,7 +216,7 @@ export default function Reveal() {
           </>
         )}
       </Animated.View>
-      {lastCatch.worldFirst ? <Confetti key={key} width={width} height={height} /> : null}
+      {lastCatch.worldFirst && burst ? <Confetti key={key} width={width} height={height} /> : null}
     </View>
   )
 }

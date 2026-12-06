@@ -3,6 +3,7 @@ import * as Haptics from 'expo-haptics'
 import { useEffect, useMemo, type ReactNode } from 'react'
 import { Dimensions, Linking, Pressable, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated'
+import { play } from './sound'
 import { ATTRIBUTION_TEXT, ATTRIBUTION_URL, look } from './tokens'
 import { useFocused } from './use-focused'
 
@@ -27,7 +28,7 @@ export function PrimaryButton({ label, onPress, disabled, icon, color = look.pri
         disabled={disabled}
         onPressIn={() => { press.value = withTiming(1, { duration: 70 }) }}
         onPressOut={() => { press.value = withSpring(0, { damping: 9, stiffness: 320 }) }}
-        onPress={() => { void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); onPress() }}
+        onPress={() => { void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); play('tap', 0.6); onPress() }}
         style={[{
           height, borderRadius: look.radius, backgroundColor: color, borderWidth: look.outline, borderColor: look.ink,
           alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 10, overflow: 'hidden',
@@ -225,3 +226,6 @@ export function Notice({ text, action, onAction, tone = 'info' }: { text: string
     </View>
   )
 }
+
+/** Type set directly on a painted scene: light, with a soft dark halo so it holds on any part of the plate. */
+export const sceneText: TextStyle = { color: '#FFFFFF', textShadowColor: 'rgba(0,0,0,0.55)', textShadowRadius: 10, textShadowOffset: { width: 0, height: 2 } }

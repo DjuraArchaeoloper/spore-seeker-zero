@@ -113,6 +113,7 @@ test("forged, altered and expired creature codes are refused in plain words", as
   assert.equal(swappedResult.body.reason, "invalid-share", JSON.stringify(swappedResult));
   const later = [parts[0], parts[1], String(Number(parts[2]) + 60), parts[3]].join(".");
   assert.equal((await scan(friend, later)).body.reason, "invalid-share");
+  assert.equal((await scan(friend, [parts[0], parts[1], "1999999999", parts[3]].join("."))).body.reason, "invalid-share", "a far-future expiry is forged");
   const forged = [parts[0], parts[1], parts[2], "B".repeat(22)].join(".");
   assert.equal((await scan(friend, forged)).body.reason, "invalid-share");
   const security = await import("../lib/server/security.ts");

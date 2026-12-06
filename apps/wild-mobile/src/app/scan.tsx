@@ -5,11 +5,13 @@ import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import { router } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Pressable, Text, TextInput, View, useWindowDimensions } from 'react-native'
+import { KeyboardAvoidingView, Linking, Pressable, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { api, isOffline, type ScanResult } from '@/features/game/api'
 import { useGame } from '@/features/game/game-provider'
+import { play } from '@/features/look/sound'
+import { LoadingCreature } from '@/features/look/loading'
 import { useFocused } from '@/features/look/use-focused'
 import { look } from '@/features/look/tokens'
 import { Body, Card, Display, PrimaryButton, TextButton } from '@/features/look/ui'
@@ -47,6 +49,7 @@ export default function Scan() {
     if (locked.current) return
     locked.current = true
     void Haptics.selectionAsync()
+    play('scanLock')
     // Refuse what is clearly not a token here, without a network call; the server re-checks everything anyway.
     const parsed = parseScan(raw)
     if (parsed.kind === 'refused') {
@@ -54,8 +57,9 @@ export default function Scan() {
       setOutcome({ kind: 'message', title: "That's not a creature", text: parsed.message })
       return
     }
-    if (parsed.kind === 'share') {
-      setOutcome({ kind: 'message', title: 'Coming soon', text: 'Shared creatures arrive soon. Scan a token QR instead.' })
+    if (parsed.kind === 'share' && parsed.expires * 1000 < Date.now()) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)
+      setOutcome({ kind: 'message', title: 'That code went stale', text: 'Creature codes last 10 minutes. Ask your friend to show it again.' })
       return
     }
     setOutcome({ kind: 'busy' })
@@ -119,7 +123,7 @@ export default function Scan() {
       <KeyboardAvoidingView behavior="padding" style={{ paddingHorizontal: 20, paddingBottom: Math.max(insets.bottom, 24) + 24, gap: 10 }}>
         {outcome?.kind === 'busy' ? (
           <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <ActivityIndicator color={look.ink} />
+            <LoadingCreature size={56} />
             <Body size={15} bold color={look.ink}>Looking for it in the wild…</Body>
           </Card>
         ) : outcome?.kind === 'message' ? (

@@ -3,12 +3,13 @@ import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import * as Haptics from 'expo-haptics'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
-import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { adoptToken, api, ApiError, isOffline } from '@/features/game/api'
 import { flags, useGame } from '@/features/game/game-provider'
 import { showTab } from '@/features/game/navigation'
 import { signChallenge, walletProblem } from '@/features/save/sign'
+import { LoadingCreature } from '@/features/look/loading'
 import { look, shortAddress } from '@/features/look/tokens'
 import { Body, Card, Display, PrimaryButton, TextButton } from '@/features/look/ui'
 
@@ -131,7 +132,7 @@ export default function Save() {
     case 'working':
       body = (
         <View style={{ alignItems: 'center', gap: 14, paddingVertical: 24 }}>
-          <ActivityIndicator size="large" color={look.ink} />
+          <LoadingCreature size={110} />
           <Text accessibilityLiveRegion="polite" style={{ fontFamily: look.textHeavy, fontSize: 17, color: look.ink }}>{state.text}</Text>
           <Body size={13}>Approve the sign-in in your wallet.</Body>
         </View>

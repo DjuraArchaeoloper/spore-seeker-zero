@@ -123,7 +123,9 @@ export function issueCreatureShare(mint: string, nowMs: number) {
 
 export function verifyCreatureShare(share: { mint: string; expires: number; signature: string }, nowMs: number) {
   const now = Math.floor(nowMs / 1000);
-  if (share.expires <= now || share.expires > now + SHARE_LIFETIME_SECONDS + 60) return "expired" as const;
+  // An expiry further out than any code we issue was never ours: invalid, not merely expired.
+  if (share.expires > now + SHARE_LIFETIME_SECONDS + 60) return "invalid" as const;
+  if (share.expires <= now) return "expired" as const;
   const expected = Buffer.from(sign(`creature-share:c1:${share.mint}:${share.expires}`).slice(0, 22));
   const given = Buffer.from(share.signature);
   return given.length === expected.length && timingSafeEqual(given, expected) ? "valid" as const : "invalid" as const;

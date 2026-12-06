@@ -4,10 +4,15 @@ import { Pressable, Text, View } from 'react-native'
 import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { flags } from '@/features/game/game-provider'
+import { play } from '@/features/look/sound'
 import { look } from '@/features/look/tokens'
 import { useThrob } from '@/features/look/ui'
 
 type TabProps = { state: { index: number; routes: { key: string; name: string }[] } }
+
+/** The game HUD: a deep night-water bar under every tab, so the chrome belongs to the world, not to a form. */
+const HUD = '#0F1726'
+const HUD_MUTED = '#8C9AB3'
 
 const items = {
   catch: { label: 'Catch', icon: 'paw' },
@@ -40,22 +45,23 @@ function GameTabs({ state }: TabProps) {
       <Pressable key={name} accessibilityRole="tab" accessibilityState={{ selected: focused }} accessibilityLabel={item.label}
         onPress={() => {
           if (name === 'collect') flags.set('collectHint', false)
+          play('tap', 0.45)
           router.navigate(`/${name}`)
         }}
         style={{ flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center', gap: 2 }}>
-        <Ionicons name={focused ? item.icon : (`${item.icon}-outline` as 'paw')} size={26} color={focused ? look.ink : look.muted} />
-        <Text style={{ fontFamily: focused ? look.textHeavy : look.textBold, fontSize: 12, color: focused ? look.ink : look.muted }}>{item.label}</Text>
+        <Ionicons name={focused ? item.icon : (`${item.icon}-outline` as 'paw')} size={26} color={focused ? '#FFFFFF' : HUD_MUTED} />
+        <Text style={{ fontFamily: focused ? look.textHeavy : look.textBold, fontSize: 12, color: focused ? '#FFFFFF' : HUD_MUTED }}>{item.label}</Text>
         {name === 'collect' ? <CollectHint active={hint} /> : null}
       </Pressable>
     )
   }
   return (
-    <View style={{ backgroundColor: look.card, borderTopWidth: look.outline, borderColor: look.ink, paddingBottom: insets.bottom }}>
+    <View style={{ backgroundColor: HUD, borderTopWidth: 1, borderColor: 'rgba(255,255,255,0.14)', paddingBottom: insets.bottom }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', height: 68, paddingHorizontal: 6 }}>
         {route('catch')}
         {route('collect')}
         <View style={{ width: 88, height: 68, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 6 }}>
-          <Text style={{ fontFamily: look.textHeavy, fontSize: 12, color: look.ink }}>Scan</Text>
+          <Text style={{ fontFamily: look.textHeavy, fontSize: 12, color: '#FFFFFF' }}>Scan</Text>
         </View>
         {route('compete')}
         {route('me')}

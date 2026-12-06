@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store'
+import { createMMKV } from 'react-native-mmkv'
 
 /**
  * Client for the WILD native API (apps/wild/docs/MOBILE_API.md). The bearer token lives only in expo-secure-store
@@ -85,7 +86,7 @@ export type SpeciesDetail = {
   attribution: Attribution
 }
 export type ScanResult =
-  | ({ status: 'found'; source: 'address' | 'solana-pay'; habitatInfo: HabitatInfo } & Grant)
+  | ({ status: 'found'; source: 'address' | 'solana-pay' | 'friend'; habitatInfo: HabitatInfo } & Grant)
   | { status: 'unsupported'; mint: string; message: string }
   | { status: 'coming-soon'; message: string }
   | { status: 'refused'; reason: string; message: string }
@@ -180,8 +181,21 @@ async function attempt(url: string, init: RequestInit) {
   }
 }
 
+/** A random id for this install, sent only when starting a guest so the server can cap explorers per install. */
+function installId() {
+  const store = createMMKV({ id: 'spor-wild.install' })
+  let id = store.getString('id')
+  if (!id) {
+    const bytes = new Uint8Array(18)
+    crypto.getRandomValues(bytes)
+    id = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+    store.set('id', id)
+  }
+  return id
+}
+
 async function startGuest() {
-  const response = await call(`${API_URL}/api/mobile/v1/session/guest`, { method: 'POST' })
+  const response = await call(`${API_URL}/api/mobile/v1/session/guest`, { method: 'POST', headers: { 'x-wild-install': installId() } })
   const body = await response.json().catch(() => null)
   if (!response.ok) throw new ApiError(response.status, body?.error?.code ?? 'unavailable', body?.error?.message ?? 'WILD is unavailable.')
   await adoptToken(body.token as string)
@@ -233,6 +247,9 @@ async function request<T>(path: string, init: { method?: string; body?: unknown 
   return body as T
 }
 
+export type Seal = { status: 'submitted' | 'sealed'; cluster: 'devnet'; signature: string; memo: string; explorerUrl: string; sealedAt: string | null }
+export type SealPrepared = { status: 'prepared' | 'submitted' | 'sealed'; seal?: Seal; wallet?: string; memo?: string; transaction?: string; expiresAt?: string }
+
 export const api = {
   world: () => request<World>('world'),
   grant: (habitat: HabitatId, mint: string) => request<Grant>('encounter/grant', { method: 'POST', body: { habitat, mint } }),
@@ -246,4 +263,8 @@ export const api = {
   switchTo: (ticket: string) => request<{ wallet: string; token: string; expiresAt: string }>('auth/switch', { method: 'POST', body: { ticket } }),
   me: () => request<Me>('me'),
   compete: () => request<Compete>('compete'),
+  shareCreature: (mint: string) => request<{ payload: string; expiresAt: string }>('share/creature', { method: 'POST', body: { mint } }),
+  seal: (mint: string) => request<{ seal: Seal | null; sealable: boolean }>(`seal?mint=${mint}`),
+  sealPrepare: (mint: string) => request<SealPrepared>('seal/prepare', { method: 'POST', body: { mint } }),
+  sealSubmit: (mint: string, transaction: string) => request<{ status: Seal['status']; seal: Seal }>('seal/submit', { method: 'POST', body: { mint, transaction } }),
 }

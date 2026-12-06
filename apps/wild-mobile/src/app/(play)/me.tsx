@@ -1,10 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
 import Constants from 'expo-constants'
 import { router, useFocusEffect } from 'expo-router'
-import { useCallback } from 'react'
-import { RefreshControl, ScrollView, Text, View } from 'react-native'
+import { useCallback, useState } from 'react'
+import { Pressable, RefreshControl, ScrollView, Switch, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { OrganismRenderer } from '@/features/companion/organism-renderer'
+import { isMuted, play, setMuted } from '@/features/look/sound'
 import { useGame } from '@/features/game/game-provider'
 import { look, relativeTime, shortAddress } from '@/features/look/tokens'
 import { Body, Card, Display, PrimaryButton, StampBadge, TextButton } from '@/features/look/ui'
@@ -20,6 +21,13 @@ export default function Me() {
   const wallet = me?.wallet ?? null
   const seeker = me?.seeker?.verified ?? false
   const companion = me?.companion ?? null
+  const [muted, setMutedState] = useState(isMuted)
+  const toggleSound = () => {
+    const next = !muted
+    setMuted(next)
+    setMutedState(next)
+    if (!next) play('tap')
+  }
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: look.paper }} refreshControl={<RefreshControl refreshing={false} onRefresh={() => void refreshMe()} />}
@@ -87,6 +95,15 @@ export default function Me() {
       )}
       {me?.perksStatus === 'unavailable' ? <Body size={13}>Couldn&apos;t check Seeker perks just now. Pull down to try again.</Body> : null}
       {offline ? <Body size={13}>You&apos;re offline. This page updates when you reconnect.</Body> : null}
+
+      <Pressable onPress={toggleSound} accessibilityRole="switch" accessibilityState={{ checked: !muted }} accessibilityLabel="Sound effects"
+        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 56 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Ionicons name={muted ? 'volume-mute' : 'volume-high'} size={22} color={look.ink} />
+          <Text style={{ fontFamily: look.textHeavy, fontSize: 16, color: look.ink }}>Sound effects</Text>
+        </View>
+        <Switch value={!muted} onValueChange={toggleSound} trackColor={{ true: look.primary, false: '#D9CDB8' }} thumbColor="#FFFFFF" />
+      </Pressable>
 
       <View style={{ gap: 2, marginTop: 8 }}>
         <Body size={12}>Catching a creature never buys, sells or holds a token. Market data: CoinGecko. Seeker checks: Solana mainnet, read-only.</Body>

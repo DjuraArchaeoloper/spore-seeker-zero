@@ -11,7 +11,9 @@ import type { Habitat, HabitatId, Sighting } from '@/features/game/api'
 import { flags, useGame } from '@/features/game/game-provider'
 import { nextObjective } from '@/features/game/objective'
 import { HABITAT_ORDER, look, relativeTime, symbolOf } from '@/features/look/tokens'
-import { Attribution, Backdrop, Body, Card, Display, Notice } from '@/features/look/ui'
+import { Attribution, Body, Card, Display, Notice, sceneText } from '@/features/look/ui'
+import { HabitatScene } from '@/features/world/habitat-scene'
+import { world as habitatWorld } from '@/features/world/world'
 
 function freshness(habitat: Habitat | undefined, cached: boolean) {
   if (!habitat) return 'Looking for creatures…'
@@ -73,11 +75,11 @@ export default function Catch() {
 
   return (
     <View style={{ flex: 1, backgroundColor: look.paper }}>
-      <Backdrop width={width} height={height} accent={colour.color} horizon={0.5} />
+      <HabitatScene habitat={selected} width={width} height={height} />
       <View style={{ paddingTop: insets.top + 10, paddingHorizontal: 20, gap: 10 }}>
         <Pressable onPress={startObjective} accessibilityRole="button" accessibilityLabel={`Next objective: ${objective.title}`}>
           <Card pad={12} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: look.primary, borderWidth: 2, borderColor: look.ink, alignItems: 'center', justifyContent: 'center' }}>
+            <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: habitatWorld[selected].accent, borderWidth: 2, borderColor: look.ink, alignItems: 'center', justifyContent: 'center' }}>
               <Ionicons name="flag" size={20} color="#FFFFFF" />
             </View>
             <View style={{ flex: 1 }}>
@@ -100,12 +102,13 @@ export default function Catch() {
             return (
               <Pressable key={id} onPress={() => setChosen(id)} accessibilityRole="tab" accessibilityState={{ selected: on }}
                 accessibilityLabel={`${look.habitats[id].label}, ${look.habitats[id].plain}. ${here} here, ${caught} caught`}
-                style={{ width: tile, minHeight: 72, borderRadius: 16, borderWidth: on ? look.outline : 2, borderColor: look.ink, padding: 8,
-                  backgroundColor: on ? look.habitats[id].color : 'rgba(255,255,255,0.85)', justifyContent: 'space-between' }}>
-                <Text numberOfLines={1} style={{ fontFamily: look.display, fontSize: 16, color: look.ink, includeFontPadding: false }}>{look.habitats[id].short}</Text>
+                style={{ width: tile, minHeight: 72, borderRadius: 16, borderWidth: on ? look.outline : 2, padding: 8,
+                  borderColor: on ? look.ink : 'rgba(255,255,255,0.45)',
+                  backgroundColor: on ? look.habitats[id].color : 'rgba(8,14,28,0.42)', justifyContent: 'space-between' }}>
+                <Text numberOfLines={1} style={{ fontFamily: look.display, fontSize: 16, color: on ? look.ink : '#FFFFFF', includeFontPadding: false }}>{look.habitats[id].short}</Text>
                 <View>
-                  <Text style={{ fontFamily: look.textHeavy, fontSize: 12, color: look.ink }}>{here} here</Text>
-                  <Text style={{ fontFamily: look.textBold, fontSize: 11, color: look.ink, opacity: 0.75 }}>✓ {caught} caught</Text>
+                  <Text style={{ fontFamily: look.textHeavy, fontSize: 12, color: on ? look.ink : '#FFFFFF' }}>{here} here</Text>
+                  <Text style={{ fontFamily: look.textBold, fontSize: 11, color: on ? look.ink : '#FFFFFF', opacity: 0.8 }}>✓ {caught} caught</Text>
                 </View>
                 {h?.daily ? <View style={{ position: 'absolute', top: -7, right: -5, backgroundColor: look.primary, borderRadius: 8, borderWidth: 1.5, borderColor: look.ink, paddingHorizontal: 5 }}>
                   <Text style={{ fontFamily: look.textHeavy, fontSize: 9, color: '#FFFFFF' }}>TODAY</Text>
@@ -115,16 +118,17 @@ export default function Catch() {
           })}
         </View>
         <View>
-          <Display size={30} lines={1} fit>{colour.label}</Display>
-          <Body size={14} bold color={look.ink}>{colour.plain}</Body>
-          <Body size={12} color={look.ink} style={{ opacity: 0.75 }}>
+          <Display size={30} lines={1} fit style={sceneText}>{colour.label}</Display>
+          <Body size={14} bold style={sceneText}>{colour.plain}</Body>
+          <Body size={12} style={[sceneText, { opacity: 0.85 }]}>
             {probe ? `${crowd.length} creatures · ${report ? `${report.fps} fps, worst ${report.worstMs} ms` : 'measuring…'}` : freshness(habitat, worldCached)}
           </Body>
         </View>
       </View>
 
       <View style={{ flex: 1, justifyContent: 'center' }}>
-        <CreatureScene creatures={probe ? crowd : creatures} width={width} height={scene} radius={40} top={0.15} bottom={0.85}
+        <CreatureScene creatures={probe ? crowd : creatures} width={width} height={scene} radius={46} top={0.15} bottom={0.85}
+          light={{ rim: habitatWorld[selected].rim, bounce: habitatWorld[selected].bounce.color, bounceAmount: habitatWorld[selected].bounce.amount }}
           onPick={(picked) => { const s = swimming.find((entry) => entry.mint === picked.mint); if (s) start(s) }} />
         {me?.companion ? <Companion genome={me.companion.genome} number={me.companion.organismNumber} width={width} /> : null}
       </View>
@@ -135,11 +139,11 @@ export default function Catch() {
             contentContainerStyle={{ paddingHorizontal: 20, gap: 10 }}
             renderItem={({ item }) => <TrayCard sighting={item} onPress={() => start(item)} />} />
         ) : (
-          <Body size={14} color={look.ink} style={{ paddingHorizontal: 20 }}>
+          <Body size={14} style={[sceneText, { paddingHorizontal: 20 }]}>
             {worldCached || offline ? 'Nothing to show offline yet.' : 'Nothing out in this habitat right now. Try another one.'}
           </Body>
         )}
-        <View style={{ paddingHorizontal: 20 }}><Attribution color={look.ink} /></View>
+        <View style={{ paddingHorizontal: 20 }}><Attribution color="#FFFFFF" /></View>
       </View>
     </View>
   )
@@ -151,9 +155,9 @@ function TrayCard({ sighting, onPress }: { sighting: Sighting; onPress: () => vo
   return (
     <Pressable onPress={onPress} accessibilityRole="button"
       accessibilityLabel={`${sighting.species!.name}, ${symbolOf(sighting.species!.symbol)}${fresh ? ', new' : ', already caught'}`}
-      style={{ width: 88, height: 104, borderRadius: 16, backgroundColor: look.card, borderWidth: 2, borderColor: look.ink, alignItems: 'center', opacity: sighting.catchable || !fresh ? 1 : 0.55 }}>
+      style={{ width: 88, height: 104, borderRadius: 16, backgroundColor: 'rgba(8,14,28,0.5)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.32)', alignItems: 'center', opacity: sighting.catchable || !fresh ? 1 : 0.55 }}>
       <CreatureStill creature={creature} size={72} mode={fresh ? 'plain' : 'sticker'} />
-      <Text numberOfLines={1} style={{ fontFamily: look.textHeavy, fontSize: 13, color: look.ink, maxWidth: 80 }}>{symbolOf(sighting.species!.symbol)}</Text>
+      <Text numberOfLines={1} style={{ fontFamily: look.textHeavy, fontSize: 13, color: '#FFFFFF', maxWidth: 80 }}>{symbolOf(sighting.species!.symbol)}</Text>
       {fresh ? (
         <View style={{ position: 'absolute', top: -6, right: -6, backgroundColor: look.primary, borderRadius: 9, borderWidth: 2, borderColor: look.ink, paddingHorizontal: 6, height: 20, justifyContent: 'center' }}>
           <Text style={{ fontFamily: look.textHeavy, fontSize: 10, color: '#FFFFFF' }}>NEW</Text>
