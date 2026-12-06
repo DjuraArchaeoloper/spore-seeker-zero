@@ -2,7 +2,7 @@ import { isCanonicalSolanaAddress } from "@spore/shared/habitat";
 import { parseScan } from "@spore/shared/wild/scan";
 import { HABITAT_IDS } from "../ecosystem.ts";
 import { WEEK } from "../living.ts";
-import { achievements } from "../play.ts";
+import { ACHIEVEMENTS } from "../play.ts";
 import { findCompanion, CompanionUnavailableError, type Companion } from "./companion.ts";
 import { log } from "./log.ts";
 import {
@@ -187,7 +187,7 @@ export async function compete(request: Request) {
         targets: (weekly?.targets ?? []).map(({ habitat, signal }) => ({ habitat: habitatInfo(habitat), mint: signal.mint, ...name(signal.mint),
           caught: progress.weekly.seen.includes(signal.mint) })) },
       boards: { global: board(global), weekly: board(week) },
-      achievements: achievements(progress),
+      achievements: ACHIEVEMENTS.map(({ name, detail, earned }) => ({ name, detail, earned: earned(progress) })),
       catalogue: HABITAT_IDS.map((habitat) => ({ habitat: habitatInfo(habitat), caught: progress.habitats[habitat] })),
       saved: Boolean(await store.walletOf(actor.id)),
       attribution: ATTRIBUTION,

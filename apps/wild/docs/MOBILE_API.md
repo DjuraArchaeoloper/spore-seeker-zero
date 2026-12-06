@@ -17,7 +17,7 @@ The contract between the SPØR WILD Android app (`apps/wild-mobile`) and the WIL
 - Mobile tokens are a separate table from browser sessions. Neither works in place of the other.
 - `POST session/revoke` revokes the presented token. The explorer and collection remain.
 - Store the token in `expo-secure-store` (Android Keystore-backed). Never in AsyncStorage or MMKV.
-- No wallet is needed to play. Wallet linking (Sign In With Solana) is Run 2. It will attach a verified wallet to an existing explorer and will not replace this token.
+- No wallet is needed to play. "Save your collection" (Sign In With Solana, below) attaches a verified wallet to the explorer. A restore or switch issues a new token for the wallet's explorer and revokes the presented one.
 
 ## Errors
 
@@ -31,6 +31,11 @@ Errors use `{ "error": { "code": string, "message": string } }`. Status codes:
 | 409 | `unavailable` | The habitat does not offer this mint now |
 | 409 | `grant_invalid` | The grant is unknown, expired, already used, or belongs to another explorer |
 | 409 | `hold_incomplete` | The capture came sooner than `minHoldMs` after the grant |
+| 401 | `signature_invalid` | The wallet signature does not match the stored sign-in payload |
+| 409 | `challenge_invalid` | The sign-in nonce is unknown, expired (5 min) or already used |
+| 409 | `wallet_mismatch` | This collection is saved to a different wallet (or unlink was signed by another wallet) |
+| 409 | `ticket_invalid` | The switch ticket expired or was used |
+| 422 | — | `scan/resolve` refused the payload: `{ status: "refused", reason, message }` |
 | 429 | `rate_limited` | Includes `Retry-After` |
 | 503 | `unavailable` | Storage or upstream failure |
 
@@ -46,6 +51,11 @@ Rate limits are counted in the database, so every serverless instance shares the
 | encounter/capture | 8 per 10 s | 120/min |
 | collection, progress | 120/min | — |
 | species/:mint | 60/min (per token, or per network without one) | — |
+| scan/resolve | 20 per 10 min | 60 per 10 min |
+| auth/challenge, auth/verify | 20 per 10 min | 60 per 10 min |
+| me | 30/min | — |
+| compete | 120/min | — |
+| collection/favorite | 60/min | — |
 
 ## Endpoints
 
@@ -90,10 +100,10 @@ Body: `{ "grant": "<grant>" }`. Returns:
 One database transaction consumes the grant (a conditional `UPDATE … WHERE consumed_at IS NULL`) and records the catch. Collection, world-first, habitat, daily and weekly credit use primary keys with `INSERT OR IGNORE`, so concurrent captures cannot double-count.
 
 ### `GET collection?page=N`
-Returns `{ page, more, catalogue, collected, items: (SpeciesView & { collectedAt, first })[], attribution }`. The page size is 48, newest first. `catalogue` is the number of species WILD has registered, which is the denominator for "3 / 48".
+Returns `{ page, more, catalogue, collected, items: (SpeciesView & { collectedAt, first, habitat, favorite })[], attribution }`. The page size is 48, newest first. `catalogue` is the number of species WILD has registered, which is the denominator for "3 / 48".
 
 ### `GET species/:mint` (token optional)
-Returns `{ species, firstDiscovery, evolution: { current, earlier, historical }, collected, attribution }`. It may trigger one bounded observation and history refresh.
+Returns `{ species, rarityWords, habitat: HabitatInfo | null, firstDiscovery, evolution: { current, earlier, historical }, collected, sinceCaught: { caughtAt, atCatch, current, change } | null, attribution }`. It may trigger one bounded observation and history refresh. `sinceCaught.atCatch` is the reading closest to the catch while it is inside the 7-day retention window, else `null`.
 
 ### `GET progress`
 Returns `{ progress, catalogue, achievements: string[], explorer: { handle } }`.
@@ -107,7 +117,38 @@ Returns `{ progress, catalogue, achievements: string[], explorer: { handle } }`.
 ```
 Clients show `fact` with a relative time ("3 h ago") from `observedAt`. Symbols are provider text and are sanitized server-side. Clients still truncate names to one line and always show the symbol.
 
-## Not in v1
+## Run 2 endpoints
 
-- Wallet link (SIWS), SGT verification and the SPØR companion arrive in Run 2.
-- Scan to Discover: Run 2 will add `POST discover/scan { mint }`, which resolves an arbitrary supported mint into a grant.
+### `POST scan/resolve`
+Body: `{ "payload": "<raw QR text, ≤ 1024 chars>" }`. The server re-parses the text with `parseScan` (`@spore/shared/wild/scan`), the same parser the app uses for instant feedback.
+- A canonical mint, or a Solana Pay transfer request's `spl-token`: one CoinGecko call per mint per 30 min (`/networks/solana/tokens/{mint}/pools`), judged by the existing habitat rules on its main pool (pinned, else most 24 h volume). Returns `201 { status: "found", source: "address" | "solana-pay", grant, habitat, mint, expiresAt, minHoldMs, habitatInfo, species, attribution }`, a single-use grant from source `scan`.
+- `200 { status: "unsupported", mint, message }` when CoinGecko has no active Solana trading for it.
+- `422 { status: "refused", reason, message }` for SPØR spores (`spore:`), SOL transfers, transaction requests (`solana:https…`), web links, invalid addresses and anything else. Refused payloads never reach CoinGecko.
+- `200 { status: "coming-soon" }` for reserved `spor-wild:` share links.
+A scan never adds to the collection, opens a URL, builds a transaction or asks for a signature.
+
+### `POST auth/challenge`
+Body: `{ "purpose": "link" | "unlink", "address"?: "<base58>" }`. Returns `201 { purpose, payload, message }`. `payload` is a Sign In With Solana input: `domain` spor-wild.vercel.app, `uri` https://spor-wild.vercel.app, `statement` "Sign in to SPØR WILD to save your collection" (unlink: "Remove this wallet from your SPØR WILD collection"), `chainId` solana:devnet, a 128-bit `nonce`, `issuedAt`, `expirationTime` (5 min). The server stores it (nonce hashed) for this explorer; single use. With `address`, `message` is the exact SIWS text for wallets without sign-in (sign it with signMessages).
+
+### `POST auth/verify`
+Body: `{ nonce, method: "signIn" | "signMessage", address, signedMessage (base64), signature (base64) }`. Verified against the server's stored copy (never the client's) with `@solana/wallet-standard-util`. Exactly one outcome:
+- `{ outcome: "linked", wallet }`: the guest's collection is now saved to that wallet.
+- `{ outcome: "restored", wallet, collected, token, expiresAt }`: this explorer had nothing caught and the wallet holds a collection, so the device now plays as it (reinstall / new phone).
+- `{ outcome: "conflict", wallet, collected, ticket }`: both have catches. Nothing changes; `ticket` (5 min, single use) lets the player switch. Collections never merge.
+- `{ outcome: "unlinked", wallet }`: unlink purpose signed by the linked wallet.
+
+### `POST auth/switch`
+Body: `{ ticket }`. Returns `{ wallet, token, expiresAt }` for the wallet's explorer and revokes the presented token.
+
+### `GET me`
+Returns `{ explorer: { handle, collected, firsts }, wallet: { address, linkedAt } | null, seeker: { verified, sgtMint } | null, companion: { organismNumber, generation, genome, coreAsset, bornAt } | null, perksStatus: "ok" | "unavailable" | null }`. Seeker perks are looked up only for a saved wallet, on Solana mainnet and read-only: the Seeker Genesis Token through Helius (logic copied from apps/api, no devnet bypass), and the SPØR companion through Helius DAS (a frozen SPØR core asset) cross-checked with `GET https://api.sporseekerzero.fun/api/organisms/{n}`. Cached 24 h per wallet. WILD never writes to the SPØR API or database.
+
+### `GET compete`
+Returns `{ progress, daily: { habitat, goal, seen, targets }, weekly: { week, endsAt, goal, completed, targets }, boards: { global, weekly }, achievements: { name, detail, earned }[], catalogue, saved, attribution }`. Boards list handle-registered and wallet-saved explorers (shown as a short wallet), top 50, with `you`. Points and achievements are the existing rules.
+
+### `POST collection/favorite`
+Body: `{ mint, favorite: boolean }`. Only collected species can be starred.
+
+## Not in v1
+- Shared creature links (`spor-wild:` payloads) answer `coming-soon`.
+- The devnet Memo "world-first seal" is a Run 2 stretch goal.

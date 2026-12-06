@@ -248,5 +248,7 @@ test("compete and favourites use existing rules; wallet-saved explorers appear o
   assert.equal(mine.handle, `${signer.address.slice(0, 4)}…${signer.address.slice(-4)}`);
   // Existing points: 10 per unique entry + 12 for a first find in a habitat (+15 only for world-firsts).
   assert.ok(mine.score === 22 || mine.score === 37, `score ${mine.score}`);
-  assert.ok(board.body.achievements.includes("First specimen"));
+  assert.ok(board.body.achievements.find((a) => a.name === "First specimen")?.earned);
+  assert.equal(board.body.achievements.find((a) => a.name === "Ten species found")?.earned, false);
+  assert.equal(board.body.achievements.length, 10);
 });

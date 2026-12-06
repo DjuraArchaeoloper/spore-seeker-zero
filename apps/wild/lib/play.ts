@@ -24,19 +24,22 @@ export function nextMilestone(count: number) {
   return MILESTONES.find((value) => value > count);
 }
 
+/** Every achievement, in order, with what earns it. The earning rules are unchanged from Run 1. */
+export const ACHIEVEMENTS: { name: string; detail: string; earned: (progress: Progress) => boolean }[] = [
+  { name: "First specimen", detail: "Catch your first creature.", earned: (p) => p.total >= 1 },
+  { name: "Ten species found", detail: "Collect 10 different species.", earned: (p) => p.total >= 10 },
+  { name: "First finder", detail: "Be the first explorer to catch a species.", earned: (p) => p.firsts > 0 },
+  { name: "Four habitats explored", detail: "Catch a creature in every habitat.", earned: (p) => HABITAT_IDS.every((habitat) => p.habitats[habitat] > 0) },
+  { name: "Daily explorer", detail: "Finish a daily expedition.", earned: (p) => p.expeditions >= 1 },
+  { name: "Seven daily expeditions", detail: "Finish 7 daily expeditions.", earned: (p) => p.expeditions >= 7 },
+  { name: "Weekly pathfinder", detail: "Finish a weekly route.", earned: (p) => p.weekly.completed >= 1 },
+  { name: "Five weekly expeditions", detail: "Finish 5 weekly routes.", earned: (p) => p.weekly.completed >= 5 },
+  { name: "Naturalist of every habitat", detail: "Catch 8 species in every habitat.", earned: (p) => HABITAT_IDS.every((habitat) => p.habitats[habitat] >= 8) },
+  { name: "Daily expedition complete", detail: "Catch every target in today's expedition.", earned: (p) => p.daily.goal > 0 && p.daily.seen.length === p.daily.goal },
+];
+
 export function achievements(progress: Progress) {
-  return [
-    ...(progress.total >= 1 ? ["First specimen"] : []),
-    ...(progress.total >= 10 ? ["Ten species found"] : []),
-    ...(progress.firsts > 0 ? ["First finder"] : []),
-    ...(HABITAT_IDS.every((habitat) => progress.habitats[habitat] > 0) ? ["Four habitats explored"] : []),
-    ...(progress.expeditions >= 1 ? ["Daily explorer"] : []),
-    ...(progress.expeditions >= 7 ? ["Seven daily expeditions"] : []),
-    ...(progress.weekly.completed >= 1 ? ["Weekly pathfinder"] : []),
-    ...(progress.weekly.completed >= 5 ? ["Five weekly expeditions"] : []),
-    ...(HABITAT_IDS.every((habitat) => progress.habitats[habitat] >= 8) ? ["Naturalist of every habitat"] : []),
-    ...(progress.daily.goal > 0 && progress.daily.seen.length === progress.daily.goal ? ["Daily expedition complete"] : []),
-  ];
+  return ACHIEVEMENTS.filter((achievement) => achievement.earned(progress)).map(({ name }) => name);
 }
 
 export function observationNote(habitat: Habitat, reading: HabitatObservation | null) {
