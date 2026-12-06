@@ -27,3 +27,7 @@ apps/mobile/spor-mainnet.apk
 apps/mobile/spor-devnet.apk
 
 apps/web/next-env.d.ts
+
+# Vercel CLI link and its OIDC token
+.vercel
+/.env.local
