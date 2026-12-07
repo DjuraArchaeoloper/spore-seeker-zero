@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
+import { ComputeBudgetProgram, Connection, Keypair, Message, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { base58 } from "@scure/base";
 
 /**
@@ -56,28 +56,59 @@ export function buildSeal(payer: PublicKey, player: PublicKey, memo: string, blo
   return { message: message.toString("base64"), transaction: wire.toString("base64") };
 }
 
-export type SignedSeal = { transaction: Transaction; message: string };
+/** Wallets such as Solflare add priority fees before signing. The most WILD will pay for one seal, on devnet. */
+export const SEAL_MAX_UNIT_PRICE = 1_000_000; // micro-lamports per compute unit
+export const SEAL_MAX_UNIT_LIMIT = 400_000;
+
+export type SignedSeal = { transaction: Transaction; message: string; blockhashChanged: boolean };
+export type SealCheck = SignedSeal | { refused: string };
 
 /**
- * Accepts the wallet-signed transaction only if its message is exactly the stored one and the player's signature over
- * it verifies. Anything else (another memo, another fee payer, extra instructions, a missing signature) is refused.
+ * Accepts the wallet-signed transaction if its message is exactly the stored one, or if the only differences are
+ * ones wallets legitimately make before signing: Compute Budget instructions (priority fee, capped above) and a fresh
+ * blockhash (the caller must confirm it is still valid on devnet). The memo, its single signer, the fee payer and the
+ * account list are otherwise locked, and the player's signature must verify over what was actually signed.
  */
-export function verifySigned(wire: string, stored: { message: string; wallet: string }): SignedSeal | null {
+export function verifySigned(wire: string, stored: { message: string; wallet: string; memo: string }): SealCheck {
   let transaction: Transaction;
   try {
     const bytes = Buffer.from(wire, "base64");
-    if (bytes.length < 64 || bytes.length > 1232) return null;
+    if (bytes.length < 64 || bytes.length > 1232) return { refused: "size" };
     transaction = Transaction.from(bytes);
   } catch {
-    return null;
+    return { refused: "not a legacy transaction" };
   }
   const message = transaction.serializeMessage().toString("base64");
-  if (message !== stored.message) return null;
   const player = transaction.signatures.find(({ publicKey }) => publicKey.toBase58() === stored.wallet);
-  if (!player?.signature) return null;
+  if (!player?.signature) return { refused: "player signature missing" };
   // verifySignatures(false) checks every signature that is present and allows the fee payer's slot to be empty.
-  if (!transaction.verifySignatures(false)) return null;
-  return { transaction, message };
+  if (!transaction.verifySignatures(false)) return { refused: "signature does not verify" };
+  if (message === stored.message) return { transaction, message, blockhashChanged: false };
+
+  const original = Message.from(Buffer.from(stored.message, "base64"));
+  const payer = original.accountKeys[0].toBase58();
+  if (transaction.feePayer?.toBase58() !== payer) return { refused: "fee payer changed" };
+  if (transaction.signatures.length !== 2) return { refused: `signers: ${transaction.signatures.length}` };
+  let memos = 0;
+  for (const instruction of transaction.instructions) {
+    const program = instruction.programId.toBase58();
+    if (program === MEMO_PROGRAM.toBase58()) {
+      memos++;
+      const keys = instruction.keys.map((key) => `${key.pubkey.toBase58()}:${key.isSigner}:${key.isWritable}`);
+      if (Buffer.from(instruction.data).toString("utf8") !== stored.memo) return { refused: "memo changed" };
+      if (keys.length !== 1 || keys[0] !== `${stored.wallet}:true:false`) return { refused: `memo keys: ${keys.join(",")}` };
+    } else if (program === ComputeBudgetProgram.programId.toBase58()) {
+      if (instruction.keys.length) return { refused: "compute budget with accounts" };
+      const data = Buffer.from(instruction.data);
+      if (data[0] === 2 && data.length === 5) {
+        if (data.readUInt32LE(1) > SEAL_MAX_UNIT_LIMIT) return { refused: `unit limit ${data.readUInt32LE(1)}` };
+      } else if (data[0] === 3 && data.length === 9) {
+        if (data.readBigUInt64LE(1) > BigInt(SEAL_MAX_UNIT_PRICE)) return { refused: `unit price ${data.readBigUInt64LE(1)}` };
+      } else return { refused: `compute budget op ${data[0]}` };
+    } else return { refused: `program ${program}` };
+  }
+  if (memos !== 1) return { refused: `memo count ${memos}` };
+  return { transaction, message, blockhashChanged: transaction.recentBlockhash !== original.recentBlockhash };
 }
 
 export type SealNetwork = {
@@ -85,6 +116,7 @@ export type SealNetwork = {
   balance(key: PublicKey): Promise<number>;
   send(raw: Buffer): Promise<string>;
   confirmed(signature: string, timeoutMs: number): Promise<boolean>;
+  blockhashValid(blockhash: string): Promise<boolean>;
 };
 
 /** Devnet over JSON-RPC. Tests replace it with a fake. */
@@ -94,6 +126,7 @@ export function devnet(url = sealRpc()): SealNetwork {
     blockhash: () => connection.getLatestBlockhash("confirmed"),
     balance: (key) => connection.getBalance(key, "confirmed"),
     send: (raw) => connection.sendRawTransaction(raw, { skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 3 }),
+    blockhashValid: async (blockhash) => (await connection.isBlockhashValid(blockhash, { commitment: "confirmed" })).value,
     async confirmed(signature, timeoutMs) {
       const until = Date.now() + timeoutMs;
       for (;;) {

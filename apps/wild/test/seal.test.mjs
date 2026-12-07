@@ -7,7 +7,7 @@ import test from "node:test";
 import { ed25519 } from "@noble/curves/ed25519";
 import { base58, base64 } from "@scure/base";
 import { createSignInMessage } from "@solana/wallet-standard-util";
-import { Keypair, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
+import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 
 const home = mkdtempSync(join(tmpdir(), "wild-seal-"));
 process.env.TURSO_DATABASE_URL = pathToFileURL(join(home, "wild.db")).href;
@@ -41,6 +41,8 @@ const devnet = {
     return base58.encode(tx.signatures[0].signature);
   },
   async confirmed() { return this.confirm; },
+  blockhashOk: true,
+  async blockhashValid() { return this.blockhashOk; },
 };
 run3.useSealNetwork(devnet);
 
@@ -209,4 +211,42 @@ test("a slow confirmation is reported as submitted and promoted to sealed on a l
   devnet.confirm = true;
   const later = await json(await call(run3.sealStatus, `seal?mint=${mints[3]}`, { method: "GET", token }));
   assert.equal(later.body.seal.status, "sealed");
+});
+
+/** What Solflare does: rebuilds the transaction with priority-fee instructions and its own fresh blockhash, then signs. */
+function walletRebuilds(wire, signer, { price = 50_000, limit = 200_000, extra = [], blockhash } = {}) {
+  const prepared = Transaction.from(Buffer.from(wire, "base64"));
+  const tx = new Transaction({ feePayer: prepared.feePayer, recentBlockhash: blockhash ?? base58.encode(crypto.getRandomValues(new Uint8Array(32))) })
+    .add(ComputeBudgetProgram.setComputeUnitLimit({ units: limit }), ComputeBudgetProgram.setComputeUnitPrice({ microLamports: price }))
+    .add(...prepared.instructions, ...extra);
+  tx.partialSign(signer.keypair);
+  return tx.serialize({ requireAllSignatures: false }).toString("base64");
+}
+
+test("wallets that add a capped priority fee and a fresh valid blockhash can seal; anything more is refused", async () => {
+  const token = await guest();
+  const player = wallet();
+  const extraMint = "9V4iZc2VcbbbLAwK8Do9YQXRK5ZJ3DEz4EEgaN4nDuns";
+  await (await getStore()).saveSurvey("reef", [...mints, extraMint].map((mint) => reading(mint, Date.now())), Date.now());
+  await catchOne(token, extraMint);
+  await link(token, player);
+  const prepared = await prepare(token, extraMint);
+  // An extra instruction (a SOL transfer from the player) is refused.
+  const transfer = SystemProgram.transfer({ fromPubkey: new PublicKey(player.address), toPubkey: payer.publicKey, lamports: 1 });
+  assert.equal((await submit(token, extraMint, walletRebuilds(prepared.body.transaction, player, { extra: [transfer] }))).body.error.code, "seal_invalid");
+  // A priority fee above the cap is refused.
+  assert.equal((await submit(token, extraMint, walletRebuilds(prepared.body.transaction, player, { price: 5_000_000 }))).body.error.code, "seal_invalid");
+  // A blockhash devnet no longer accepts is refused as expired.
+  devnet.blockhashOk = false;
+  assert.equal((await submit(token, extraMint, walletRebuilds(prepared.body.transaction, player))).body.error.code, "seal_expired");
+  devnet.blockhashOk = true;
+  // The Solflare shape goes through, and the submitted transaction carries both signatures.
+  const sent = devnet.sent.length;
+  const sealed = await submit(token, extraMint, walletRebuilds(prepared.body.transaction, player));
+  assert.equal(sealed.status, 200, JSON.stringify(sealed.body));
+  assert.equal(sealed.body.status, "sealed");
+  assert.equal(devnet.sent.length, sent + 1);
+  const tx = devnet.sent.at(-1);
+  assert.ok(tx.verifySignatures(true));
+  assert.equal(tx.instructions.filter((i) => i.programId.equals(seal.MEMO_PROGRAM)).length, 1);
 });

@@ -118,7 +118,14 @@ export async function sealSubmit(request: Request) {
     if (!row || row.expires_at <= now) return problem("seal_expired", "That took a little too long. Seal it again.", 409);
     if (typeof body?.transaction !== "string") return problem("invalid_request", "Send { mint, transaction } signed by your wallet.", 400);
     const signed = verifySigned(body.transaction, row);
-    if (!signed) return problem("seal_invalid", "The wallet signed something else. Seal it again.", 422);
+    if ("refused" in signed) {
+      log("warn", "seal.refused", { reason: signed.refused });
+      return problem("seal_invalid", "The wallet signed something else. Seal it again.", 422);
+    }
+    if (signed.blockhashChanged && !await net().blockhashValid(signed.transaction.recentBlockhash!).catch(() => false)) {
+      log("warn", "seal.refused", { reason: "wallet blockhash not valid on devnet" });
+      return problem("seal_expired", "That took a little too long. Seal it again.", 409);
+    }
     const payer = feePayer();
     if (!payer) return problem("seal_unavailable", "Sealing on Solana is resting right now. Your world first is safe; try later.", 503);
     signed.transaction.partialSign(payer);
