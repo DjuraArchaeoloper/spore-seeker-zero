@@ -1,29 +1,17 @@
-# Vercel uploads only the WILD web/server app and what its npm workspace install needs.
-/*
-!/package.json
-!/package-lock.json
-!/tsconfig.json
-!/apps
-/apps/*
-!/apps/wild
-!/apps/mobile
-/apps/mobile/*
-!/apps/mobile/package.json
-!/apps/api
-/apps/api/*
-!/apps/api/package.json
-!/apps/web
-/apps/web/*
-!/apps/web/package.json
-!/packages
-/packages/*
-!/packages/shared
-!/packages/spore-core-wasm
-/packages/spore-core-wasm/*
-!/packages/spore-core-wasm/package.json
+# Read by EVERY Vercel project that builds from this repository: spor-wild (CLI deploys from the repo root) and the
+# SPØR web and API projects (Git builds). So it only drops what no project builds from: other apps' native and build
+# outputs, local data and documentation. Never exclude the source of apps/web, apps/api, apps/mobile/package.json or
+# packages/*: an earlier allow-list version stripped them and broke the SPØR preview builds of this branch.
 **/node_modules
 **/.next
 **/.env*
 !**/.env.example
+**/*.apk
+**/*.aab
+/target
+/docs
+/apps/wild-mobile
+/apps/mobile/android
+/apps/mobile/ios
 /apps/wild/data
 /apps/wild/lab/assets
