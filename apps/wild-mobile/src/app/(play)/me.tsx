@@ -108,7 +108,9 @@ export default function Me() {
       <View style={{ gap: 2, marginTop: 8 }}>
         <Body size={12}>Catching a creature never buys, sells or holds a token. Market data: CoinGecko. Seeker checks: Solana mainnet, read-only.</Body>
         <Body size={12}>SPØR WILD {Constants.expoConfig?.version ?? ''} · {String(Constants.expoConfig?.extra?.wildEnv ?? '')}</Body>
-        <TextButton label="Wallet tools (developer)" align="flex-start" color={look.muted} onPress={() => router.push('/wallet')} />
+        {/* The template's wallet tools are for development builds only; the release build ships without the link. */}
+        {Constants.expoConfig?.extra?.wildEnv !== 'release'
+          ? <TextButton label="Wallet tools (developer)" align="flex-start" color={look.muted} onPress={() => router.push('/wallet')} /> : null}
       </View>
     </ScrollView>
   )

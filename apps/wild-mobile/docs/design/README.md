@@ -55,3 +55,16 @@ These numbers are UI-thread frames reported by `useUiFps` (`?fps=N` on the Catch
 | 12 | 23.8, 17, 16.6, 14.4, 17.4 |
 
 Next step: measure on the Seeker (`adb shell am start -d "spor-wild://catch?fps=12" com.spor.wild.dev`, then `adb logcat -s ReactNativeJS | findstr wild-fps`). If it falls short of 60, reuse matrices and rects across frames instead of allocating them per draw, and batch the rotation-only parts through Skia's `drawAtlas`.
+
+## Run 3: lit scenes on the Seeker
+
+Release APK `com.spor.wild` 1.0.0 on a Solana Seeker, 2026-12-07. Storm Belt scene: painted plate with drift, three light shafts, motes, vignette, storm flicker. UI-thread probe `spor-wild://catch?fps=12[&lit=…]`, cold start (the probe's frame callback only starts at mount). Each value is one 5 s window, the first including load.
+
+| Field lighting | Creatures | FPS per 5 s window | Slowest frame (warm) |
+| --- | --- | --- | --- |
+| Shadow + colour bounce (shipped) | 12 + SPØR companion | 120.4, 120.4, 120.0, 120.2, 120.2, 119.8, 120.4 | 8 ms (17 ms twice) |
+| Shadow + colour bounce (shipped) | 12 | 115.2 (load), 120.2, 119.6, 120.4, 120.0, 120.0, 119.8 | 8 ms |
+| + rim-light pass | 12 | 108.2, 104.2, 104.6, 105.0, 104.8 | 17 ms |
+| Run 3 first cut (rim in the field, dev build) | 12 + companion | 103.4 (load), 90.6, 91.6, 92.0, 92.2 | 17 ms |
+
+The rim light draws every creature a second time, doubling the per-frame recording on the UI thread, so the 12-creature field keeps the contact shadow and the colour bounce (a colour filter on the same draw, effectively free). The rim stays on the single hero creature in the encounter and reveal. Evidence: `perf/catch-12-companion-run3-seeker.png`.

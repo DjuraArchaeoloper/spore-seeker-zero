@@ -56,7 +56,12 @@ function fieldPosition(seed: number, i: number, count: number, t: number, width:
 }
 
 /** Habitat light for grounding creatures: rim from the upper left, a slight environment bounce, a contact shadow. */
-export type CreatureLight = { rim: string; bounce: string; bounceAmount: number }
+/**
+ * rim: false skips the rim-light pass. The rim draws the creature a second time, which doubles the UI-thread
+ * recording cost, so the 12-creature field keeps only the shadow and bounce (measured on the Seeker: 92 vs 120 FPS).
+ * The hero creature in encounter and reveal keeps it.
+ */
+export type CreatureLight = { rim: string; bounce: string; bounceAmount: number; rimPass?: boolean; shadow?: boolean }
 
 /** Paints for grounded creatures. Built once per light; shared with the UI thread. */
 export function useLightPaints(light: CreatureLight | undefined) {
@@ -72,8 +77,8 @@ export function useLightPaints(light: CreatureLight | undefined) {
     const [r, g, b] = Array.from(Skia.Color(light.bounce))
     const a = light.bounceAmount
     body.setColorFilter(Skia.ColorFilter.MakeMatrix([1 - a, 0, 0, 0, a * r, 0, 1 - a, 0, 0, a * g, 0, 0, 1 - a, 0, a * b, 0, 0, 0, 1, 0]))
-    return { shadow, rim, body }
-  }, [light?.rim, light?.bounce, light?.bounceAmount]) // eslint-disable-line react-hooks/exhaustive-deps
+    return { shadow, rim, body, rimPass: light.rimPass !== false, shadowPass: light.shadow !== false }
+  }, [light?.rim, light?.bounce, light?.bounceAmount, light?.rimPass, light?.shadow]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** Draws one creature grounded in the scene: contact shadow below, rim light sliver behind, environment-tinted body. */
@@ -85,13 +90,17 @@ export function paintGrounded(canvas: ReturnType<ReturnType<typeof Skia.PictureR
     paintCreature(canvas, creature, x, y, size, heading, t, plain, 1, 'field', reduced)
     return
   }
-  canvas.save()
-  canvas.translate(x, y + size * shadowDrop)
-  canvas.scale(size * 0.95, size * 0.2)
-  canvas.drawCircle(0, 0, 1, paints.shadow)
-  canvas.restore()
-  const rimOffset = Math.max(1.5, size * 0.045)
-  paintCreature(canvas, creature, x - rimOffset, y - rimOffset, size, heading, t, paints.rim, 1, 'field', reduced)
+  if (paints.shadowPass) {
+    canvas.save()
+    canvas.translate(x, y + size * shadowDrop)
+    canvas.scale(size * 0.95, size * 0.2)
+    canvas.drawCircle(0, 0, 1, paints.shadow)
+    canvas.restore()
+  }
+  if (paints.rimPass) {
+    const rimOffset = Math.max(1.5, size * 0.045)
+    paintCreature(canvas, creature, x - rimOffset, y - rimOffset, size, heading, t, paints.rim, 1, 'field', reduced)
+  }
   paintCreature(canvas, creature, x, y, size, heading, t, paints.body, 1, 'field', reduced)
 }
 

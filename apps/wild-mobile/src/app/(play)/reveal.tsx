@@ -65,7 +65,6 @@ export default function Reveal() {
       ...(first ? [setTimeout(() => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success), 1360)] : []),
     ]
     // After the third catch, offer once to save the collection to a wallet.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-free: derived once per catch
     setAskSave(lastCatch.progress.total >= 3 && !me?.wallet && !flags.get('savePrompted'))
     return () => timers.forEach(clearTimeout)
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -124,7 +123,7 @@ export default function Reveal() {
   return (
     <View style={{ flex: 1, backgroundColor: look.paper }}>
       <HabitatScene habitat={lastCatch.habitat} width={width} height={height} mood="reveal" />
-      <ScrollView contentContainerStyle={{ paddingTop: insets.top + 10, paddingHorizontal: 20, paddingBottom: 12 }}>
+      <ScrollView key={key} contentContainerStyle={{ paddingTop: insets.top + 10, paddingHorizontal: 20, paddingBottom: 12 }}>
         <Animated.View style={[{ alignItems: 'center' }, title]}>
           <Display size={38} lines={1} fit style={[{ textAlign: 'center' }, sceneText]}>{`You caught ${symbolOf(species.symbol)}!`}</Display>
         </Animated.View>
@@ -183,7 +182,7 @@ export default function Reveal() {
         </View>
         {lastCatch.worldFirst ? (
           <Animated.View style={[{ marginTop: 14 }, footer]}>
-            <SealCard mint={lastCatch.species.mint} compact />
+            <SealCard key={lastCatch.species.mint} mint={lastCatch.species.mint} compact />
           </Animated.View>
         ) : null}
       </ScrollView>

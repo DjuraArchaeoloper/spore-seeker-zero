@@ -44,4 +44,5 @@ app-example
 
 # local APK outputs
 *.apk
+*.apk.sha256
 

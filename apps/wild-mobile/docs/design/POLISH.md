@@ -1,5 +1,7 @@
 # Polish pass: blunt critique (Run 3, 2026-12-07)
 
+> **Result:** every row below was addressed. Before/after pairs from the Seeker release build are in `docs/design/after/` (one sheet per screen, plus `icon.jpg`). The Catch scenes hold 120 FPS with 12 creatures + the companion (`docs/design/README.md`, Run 3 table). One deviation: the rim light is kept for the hero creature only, because in the 12-creature field it cost ~15 FPS on the Seeker.
+
 Captures of the Run 2 build on the Seeker are in `docs/design/before/`. Owner verdict: *"way better than before, but it still needs polishing to look winning and killer… The background isn't good: it doesn't go with the creatures."* He is right. This is why.
 
 ## The core problem: two art styles on one screen

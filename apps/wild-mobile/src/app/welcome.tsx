@@ -39,7 +39,7 @@ export default function Welcome() {
     <View style={{ flex: 1, backgroundColor: look.paper }}>
       <HabitatScene habitat={scene} width={width} height={height} />
       <View style={{ position: 'absolute', top: height * 0.16, left: 0 }}>
-        <CreatureScene creatures={creatures} width={width} height={height * 0.5} radius={52} top={0.2} bottom={0.9} light={{ rim: habitatWorld[scene].rim, bounce: habitatWorld[scene].bounce.color, bounceAmount: habitatWorld[scene].bounce.amount }} />
+        <CreatureScene creatures={creatures} width={width} height={height * 0.5} radius={52} top={0.2} bottom={0.9} light={{ rim: habitatWorld[scene].rim, bounce: habitatWorld[scene].bounce.color, bounceAmount: habitatWorld[scene].bounce.amount, rimPass: false }} />
       </View>
       <View style={{ paddingTop: insets.top + 14, paddingHorizontal: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <Text style={[{ fontFamily: look.display, fontSize: 22, letterSpacing: 1.5 }, sceneText]}>SPØR WILD</Text>

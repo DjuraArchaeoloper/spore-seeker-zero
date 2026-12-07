@@ -148,7 +148,7 @@ export default function Species() {
                   : `First found by ${finder.handle ? `@${finder.handle}` : 'another explorer'} ${relativeTime(finder.discoveredAt)}.`) : 'Nobody has caught this one yet.'}
               </Body>
             </Card>
-            {finder ? <SealCard mint={mint} /> : null}
+            {finder ? <SealCard key={mint} mint={mint} /> : null}
 
             <Card style={{ gap: 4 }}>
               <Text style={{ fontFamily: look.textHeavy, fontSize: 17, color: look.ink }}>What sets its mood</Text>

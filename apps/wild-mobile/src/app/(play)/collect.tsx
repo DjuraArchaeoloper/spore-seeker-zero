@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons'
+import { Canvas, LinearGradient, RadialGradient, Rect, vec } from '@shopify/react-native-skia'
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { FlatList, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
@@ -9,6 +10,7 @@ import { api, type CollectionItem, type HabitatId, type Rarity, type Sighting } 
 import { flags, useGame } from '@/features/game/game-provider'
 import { HABITAT_ORDER, look, symbolOf } from '@/features/look/tokens'
 import { Body, Card, Display, Pill, PrimaryButton } from '@/features/look/ui'
+import { world as habitatWorld } from '@/features/world/world'
 
 type Slot = { mint: string; name: string; symbol: string; rarity: Rarity; habitat: HabitatId; favorite: boolean; owned: boolean; sighting?: Sighting }
 type Filter = { habitat: HabitatId | null; rarity: Rarity | null; favorites: boolean }
@@ -75,8 +77,18 @@ export default function Collect() {
   }
   const toggle = <K extends keyof Filter>(key: K, value: Filter[K]) => setFilter((current) => ({ ...current, [key]: current[key] === value ? (key === 'favorites' ? false : null) : value }))
 
+  // The page is lit from the upper left like the habitats, and its top carries the colour of your last catch's habitat.
+  const tint = habitatWorld[lastCatch?.habitat ?? 'shoals'].accent
   return (
     <View style={{ flex: 1, backgroundColor: look.paper }}>
+      <Canvas pointerEvents="none" style={{ position: 'absolute', width, height: 520 }}>
+        <Rect x={0} y={0} width={width} height={520}>
+          <LinearGradient start={vec(0, 0)} end={vec(0, 520)} colors={[`${tint}38`, `${tint}00`]} />
+        </Rect>
+        <Rect x={0} y={0} width={width} height={520}>
+          <RadialGradient c={vec(width * 0.15, 0)} r={width * 0.9} colors={['rgba(255,255,255,0.55)', 'rgba(255,255,255,0)']} />
+        </Rect>
+      </Canvas>
       <FlatList
         data={slots}
         keyExtractor={(slot) => slot.mint}

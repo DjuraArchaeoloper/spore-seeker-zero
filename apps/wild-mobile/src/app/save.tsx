@@ -46,7 +46,10 @@ export default function Save() {
     if (problem === 'rejected') setState({ step: 'error', title: 'No problem', text: 'You closed the wallet before signing, so nothing changed. You can try again any time.' })
     else if (problem === 'no_wallet') setState({ step: 'error', title: 'No wallet app found', text: 'Install a Solana wallet that supports Mobile Wallet Adapter, then try again.' })
     else if (isOffline(error)) setState({ step: 'error', title: "You're offline", text: 'Saving needs a connection. Nothing changed.' })
-    else if (error instanceof ApiError && (error.code === 'wallet_mismatch' || error.code === 'challenge_invalid' || error.code === 'signature_invalid' || error.code === 'rate_limited')) {
+    else if (error instanceof ApiError && error.code === 'ticket_invalid') {
+      // The switch offer lasts 5 minutes; signing again makes a fresh one.
+      setState({ step: 'error', title: 'That offer timed out', text: 'Switching has to happen within 5 minutes of signing. Sign in again to get a fresh offer.' })
+    } else if (error instanceof ApiError && (error.code === 'wallet_mismatch' || error.code === 'challenge_invalid' || error.code === 'signature_invalid' || error.code === 'rate_limited')) {
       setState({ step: 'error', title: "That didn't work", text: error.message })
     } else setState({ step: 'error', title: "That didn't work", text: 'Something went wrong while signing. Nothing changed. Try again.' })
   }

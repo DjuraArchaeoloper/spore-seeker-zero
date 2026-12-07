@@ -40,11 +40,17 @@ export default function Catch() {
   const colour = look.habitats[selected]
   const [expired, setExpired] = useState(() => flags.get('sessionExpired'))
   // ?fps=N renders N creatures and reports UI-thread frame rate (performance check on the Seeker).
-  const { fps } = useLocalSearchParams<{ fps?: string }>()
+  // Probe switches to cost each layer in one build: &lit=rim|flat|none, &bg=flat.
+  const { fps, lit, bg } = useLocalSearchParams<{ fps?: string; lit?: string; bg?: string }>()
   const probe = /^\d+$/.test(fps ?? '') ? Math.min(24, Number(fps)) : 0
+  const light = habitatWorld[selected]
+  const fieldLight = probe && lit === 'none' ? undefined : {
+    rim: light.rim, bounce: light.bounce.color, bounceAmount: light.bounce.amount,
+    rimPass: probe > 0 && lit === 'rim', shadow: !(probe && lit === 'flat'),
+  }
   const all = (world?.habitats ?? []).flatMap((h) => h.sightings).filter((s) => s.species)
   const crowd = useCreatures(probe ? all.slice(0, probe).map((s) => s.mint) : [])
-  const report = useUiFps(probe > 0, `${probe} creatures${me?.companion ? ' + companion' : ''}`)
+  const report = useUiFps(probe > 0, `${probe} creatures${me?.companion ? ' + companion' : ''} lit=${lit ?? 'field'} bg=${bg ?? 'scene'}`)
 
   // An empty world on arrival (cold server cache) gets one more look; never a loop.
   const retried = useRef(false)
@@ -75,7 +81,8 @@ export default function Catch() {
 
   return (
     <View style={{ flex: 1, backgroundColor: look.paper }}>
-      <HabitatScene habitat={selected} width={width} height={height} />
+      {probe && bg === 'flat' ? <View style={{ position: 'absolute', width, height, backgroundColor: light.base }} />
+        : <HabitatScene habitat={selected} width={width} height={height} />}
       <View style={{ paddingTop: insets.top + 10, paddingHorizontal: 20, gap: 10 }}>
         <Pressable onPress={startObjective} accessibilityRole="button" accessibilityLabel={`Next objective: ${objective.title}`}>
           <Card pad={12} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -128,7 +135,7 @@ export default function Catch() {
 
       <View style={{ flex: 1, justifyContent: 'center' }}>
         <CreatureScene creatures={probe ? crowd : creatures} width={width} height={scene} radius={46} top={0.15} bottom={0.85}
-          light={{ rim: habitatWorld[selected].rim, bounce: habitatWorld[selected].bounce.color, bounceAmount: habitatWorld[selected].bounce.amount }}
+          light={fieldLight}
           onPick={(picked) => { const s = swimming.find((entry) => entry.mint === picked.mint); if (s) start(s) }} />
         {me?.companion ? <Companion genome={me.companion.genome} number={me.companion.organismNumber} width={width} /> : null}
       </View>
@@ -140,7 +147,11 @@ export default function Catch() {
             renderItem={({ item }) => <TrayCard sighting={item} onPress={() => start(item)} />} />
         ) : (
           <Body size={14} style={[sceneText, { paddingHorizontal: 20 }]}>
-            {worldCached || offline ? 'Nothing to show offline yet.' : 'Nothing out in this habitat right now. Try another one.'}
+            {worldCached || offline ? 'Nothing to show offline yet.'
+              : world?.habitats.every((h) => !h.sightings.length)
+                // Every habitat empty means the market data feed is down, not that this habitat is quiet. Never invent creatures.
+                ? "The wild is quiet: we can't reach live market data right now. Check back in a few minutes."
+                : 'Nothing out in this habitat right now. Try another one.'}
           </Body>
         )}
         <View style={{ paddingHorizontal: 20 }}><Attribution color="#FFFFFF" /></View>

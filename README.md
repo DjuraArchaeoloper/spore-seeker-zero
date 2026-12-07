@@ -1,436 +1,178 @@
-# SPØR - Seeker Zero
+# SPØR WILD
 
-> **It started with Seeker Zero.**
+**Every Solana token is a creature. Catch them on your Seeker.**
 
-SPØR is a mobile-native onchain species built for Solana Seeker.
+<p align="center">
+  <img src="apps/wild-mobile/docs/screens/run3/hero.gif" alt="Catching a creature in the Storm Belt, the sticker reveal and the album" width="320" />
+</p>
 
-One Seeker releases a spore. Another scans it. A new organism is born - related to its parent, but mutated.
+SPØR WILD turns live Solana market data into a creature-collecting game. Four habitats fill up with real tokens: brand-new pools, long-running ones, today's biggest movers and the rarely traded. Each token is drawn as a one-of-a-kind creature, derived from its mint. Hold to catch it, get a die-cut sticker for your album, and come back tomorrow: the market moved, so the wild did too. It's free to play, there's no account, and catching never buys, sells or holds a token.
 
-Every organism belongs to one shared bloodline beginning with:
+<p align="center">
+  <img src="apps/wild-mobile/docs/screens/run3/catch-storm.png" alt="Storm Belt habitat with today's biggest movers" width="200" />
+  <img src="apps/wild-mobile/docs/screens/run3/reveal-world-first.png" alt="World-first reveal with stamp and foil" width="200" />
+  <img src="apps/wild-mobile/docs/screens/run3/friend-qr.png" alt="Show a creature to a friend as a QR code" width="200" />
+  <img src="apps/wild-mobile/docs/screens/run3/welcome.png" alt="Welcome screen" width="200" />
+</p>
 
-**Seeker Zero · Organism #000000 · Generation 0**
+- **Android app:** [`apps/wild-mobile`](apps/wild-mobile). Expo SDK 58, React Native, Skia, Mobile Wallet Adapter. Release package `com.spor.wild`.
+- **Server:** [`apps/wild`](apps/wild). Next.js on Vercel (`spor-wild.vercel.app`) with Turso (libSQL). It also serves the original WILD web field.
+- **Shared creature core:** [`packages/shared/src/wild`](packages/shared/src/wild). One genome and renderer for web and Seeker, plus the scan parser.
+- **The original SPØR / Seeker Zero project** (the onchain organism this repo began with) is documented in [docs/SPOR_SEEKER_ZERO.md](docs/SPOR_SEEKER_ZERO.md).
 
-```text
-Own organism
-→ Release spore
-→ Another Seeker scans
-→ Accept life
-→ Child is born
-→ Genome mutates
-→ Bloodline grows
-→ Spread again
-```
+## New work since Dec 1
 
-Every organism has a deterministic 16-byte genome, a permanent place in the bloodline, and a frozen Metaplex Core NFT that acts as its birth certificate.
+This repository already held SPØR (Seeker Zero): `apps/mobile`, `apps/api`, `apps/web`, `programs/`. That work shipped before the hackathon window. SPØR WILD is new.
 
-A child inherits its parent's genome and mutates exactly one gene, allowing the species to evolve while descendants remain visibly related.
+| | Where | Commits |
+| --- | --- | --- |
+| **Predates Dec 1** | SPØR Seeker Zero: Anchor program, API, web, the published `com.spor.seekerzero` app | up to `9d74aee` (2026-10-05) |
+| New, Dec 2–3, SPØR side | Symbiosis habitat discovery for existing SPØR organisms (`apps/mobile`, `apps/api`, `apps/web`) | `3b9317c` … `33709ae` |
+| **New, Dec 3: WILD web** | `apps/wild` field experience, ecosystem, CoinGecko surveys | `8f2b996` onward |
+| **New, Dec 6: WILD mobile** | `apps/wild-mobile`, scaffolded from the official Solana Mobile template (`a76aae4`), plus the native API, Turso storage and the shared creature core | `a76aae4..HEAD` |
+| **New, Dec 7: Run 3** | Painterly lit habitats, reveal choreography, sound, devnet world-first seal, Show to a friend, release build | `02a0448`, `b3ba35f` and later |
 
-## Features
+To list the commits: `git log --oneline a76aae4^..HEAD` (mobile, from the template) and `git log --oneline --since=2026-12-01` (everything in the window). Nothing in `apps/mobile`, `apps/api`, `apps/web` or `programs/` was changed for WILD.
 
-- Seeker Genesis Token verification
-- Seeker-to-Seeker QR reproduction
-- deterministic genome mutation
-- deterministic genome-driven organism rendering
-- permanent ancestry back to Seeker Zero
-- frozen Metaplex Core birth certificates
-- 2-hour spore regeneration
-- population and generation tracking
-- Infection Map showing how the species spreads
-- Outbreak season / points infrastructure and UI
+## How the CoinGecko API is used
 
-Birth-location submission is optional and coarse. Public map regions are only exposed after enough births exist in that region.
+All market data comes from CoinGecko's on-chain (GeckoTerminal) API, called **server-side only**. The key never reaches the app or the web bundle.
 
-SKR rewards and airdrops are planned as the reward layer around reproduction and Outbreak participation. SKR claiming and distribution are not currently enabled.
+| What the player sees | Endpoint |
+| --- | --- |
+| **Shoals**: brand-new tokens (pools under 7 days old, $500+ liquidity) | `GET /onchain/pools/megafilter?networks=solana&pool_created_hour_max=168&reserve_in_usd_min=500&sort=pool_created_at_desc` |
+| **Fossil Reef**: long-running tokens (90+ days, $10k+ liquidity, $20k+ daily volume) | `GET /onchain/pools/megafilter?…&pool_created_hour_min=2160&reserve_in_usd_min=10000&h24_volume_usd_min=20000` |
+| **Storm Belt**: today's biggest movers | `GET /onchain/networks/solana/trending_pools?duration=24h` |
+| **Quiet Deep**: rarely traded tokens | `GET /onchain/pools/megafilter?…&reserve_in_usd_max=80000&sort=h24_volume_usd_asc` |
+| A creature's mood, rarity and "since you caught it" | `GET /onchain/networks/solana/pools/multi/{pools}` |
+| The species page's 48-hour motion | `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour` |
+| **Scan to Discover**: any token's QR (an address or Solana Pay `spl-token`) | `GET /onchain/networks/solana/tokens/{mint}/pools` |
 
----
+- **Rarity** is observed activity: fewer than 100 swaps in 24 h is *Elusive*, 100–999 *Uncommon*, 1,000+ *Common*. Swaps, liquidity and the 24 h price move drive how a creature swims.
+- **Identity is the mint**, so the same token is always the same creature. Market data only decorates it. Missing data stays missing: nothing is relabelled as live, and **no reading older than 24 h is ever shown** (CoinGecko API Terms s.6.1).
+- **Budget:** CoinGecko calls are coordinated in the database across serverless instances, with per-minute and daily ceilings, de-duplicated jobs and backoff. A daily cron pre-warms every habitat.
+- Attribution "Data provided by CoinGecko", linking to <https://www.coingecko.com/en/api>, appears wherever market data does. See [apps/wild/docs/COINGECKO_COMPLIANCE.md](apps/wild/docs/COINGECKO_COMPLIANCE.md).
 
-## App
+## How Solana Mobile is used
 
-The main mobile surfaces are:
+| Feature | How |
+| --- | --- |
+| **Built on the Solana Mobile template** | Scaffolded with `solana-mobile create` (expo-kit-wallet). Wallet UI + `@solana/kit` + Mobile Wallet Adapter. |
+| **Save your collection: signed save and restore** | Sign In With Solana through MWA. The server issues the SIWS payload and checks the signature, then links the wallet. Reinstall the app, sign in with the same wallet, and the album comes back. A signature only: no transaction, no fee. Wallets without native sign-in get the server's exact SIWS text signed in one MWA session. |
+| **Seeker Genesis Token** | After saving, the server checks the saved wallet for the SGT (mainnet, read-only via Helius; there is no devnet bypass) and shows a *Verified Seeker* stamp. |
+| **Companion from a Metaplex Core asset** | If the saved wallet owns a SPØR organism (a frozen Metaplex Core NFT), that organism swims beside you while you catch, drawn from its genome. |
+| **World-first seal on devnet** | Be first to catch a species and you can seal it: the server builds a devnet Memo transaction `SPOR-WILD:first:{mint}:{explorerIdHash}:{captureHash}`, paid by its own fee payer, with your saved wallet as a required signer. Your wallet signs with MWA `signTransactions` (never sign-and-send). The server checks the message byte for byte and your signature, co-signs, submits and confirms. Then the app shows *Sealed on Solana* with an Explorer link. One seal per world first. |
+| **Seeker performance** | The lit habitat scenes (painted plate, light shafts, motes, vignette, contact shadows, colour bounce) hold **120 FPS on the Seeker with 12 creatures + the SPØR companion** (release build, 5 s windows: 120.4, 120.4, 120.0, 120.2, 120.2; 8 ms frames). See [the perf notes](apps/wild-mobile/docs/design/README.md#run-3-lit-scenes-on-the-seeker). |
+| **Android asset links** | `https://spor-wild.vercel.app/.well-known/assetlinks.json` vouches for `com.spor.wild` (release cert) and `com.spor.wild.dev`, so wallets can verify the app's identity. |
 
-- **Specimen** - your organism and reproduction state
-- **Bloodline** - your ancestry and descendants
-- **Spread** - population, deepest generation, Seeker Zero and Infection Map
-- **Rank** - Outbreak / participation ranking
+## Install and test (judges)
 
-Authentication is wallet-only:
+**You need:** an Android phone (a Solana Seeker is ideal) or an emulator, and for the wallet features a Mobile Wallet Adapter wallet: Seed Vault on Seeker, Phantom or Solflare, or the MWA Fake Wallet on an emulator.
 
-```text
-Mobile Wallet Adapter
-→ Sign In With Solana
-→ SGT verification
-→ SPØR session
-```
+1. Get the APK: `spor-wild-release.apk` from the `v1.0.0-hackathon` GitHub Release (with its `.sha256`), or build it (below).
+2. Turn on USB debugging (Settings → About → tap Build number 7 times → Developer options → USB debugging), then run:
+   ```powershell
+   adb install -r spor-wild-release.apk
+   ```
+   It installs as **SPØR WILD** (`com.spor.wild`), next to any SPØR app.
+3. **First minute:** open it, tap *Catch your first creature*, then press and hold the ring until it closes. You get the sticker reveal, the album, and the next objective.
+4. **Habitats:** switch between Shoals, Reef, Storm and Deep. Storm Belt shows today's real biggest movers.
+5. **Scan:** the Scan button reads any Solana token QR (an address or a Solana Pay link with `spl-token`). Test codes: [apps/wild-mobile/docs/demo-qr](apps/wild-mobile/docs/demo-qr). WILD refuses links, SOL transfers and transaction requests, and never opens or signs them.
+6. **Show to a friend:** open a creature you caught → *Show to a friend*. A second phone scans the QR with WILD's Scan and gets its own encounter.
+7. **Save your collection:** Me → *Save to wallet* → approve in your wallet. Then uninstall, reinstall, and use *Restore with your wallet*.
+8. **World first:** catch a species nobody has caught (the reveal says *World first!*), then tap *Seal on Solana* and sign. Open the Explorer link (devnet).
 
-The permanent SPØR identity is the **Seeker Genesis Token mint**, not the wallet address.
-
-```text
-1 valid SGT = maximum 1 organism
-```
-
----
+Step-by-step Seeker notes: [apps/wild-mobile/docs/INSTALL.md](apps/wild-mobile/docs/INSTALL.md).
 
 ## Architecture
 
-Current mainnet production uses **server-mode reproduction**.
+```mermaid
+flowchart LR
+  subgraph Seeker["Seeker / Android: apps/wild-mobile"]
+    UI["Expo Router screens<br/>Skia habitats + creatures"]
+    MWA["Mobile Wallet Adapter<br/>(Wallet UI + @solana/kit)"]
+    Scan["Camera QR scan<br/>(parse only, never opens or signs)"]
+  end
+  Wallet["Wallet app<br/>Seed Vault / Phantom / Solflare"]
+  subgraph Vercel["spor-wild.vercel.app: apps/wild (Next.js)"]
+    API["/api/mobile/v1<br/>bearer tokens, single-use grants,<br/>DB-counted rate limits"]
+    Cron["Daily prewarm cron"]
+  end
+  DB[("Turso / libSQL<br/>explorers, catches, world firsts,<br/>surveys ≤24 h, seals")]
+  CG["CoinGecko on-chain API<br/>(server-side key)"]
+  Helius["Helius, mainnet read-only<br/>SGT + SPØR Core companion"]
+  Devnet["Solana devnet<br/>Memo seal"]
+  Shared["packages/shared/src/wild<br/>genome, renderer, scan parser"]
 
-The API reserves and finalizes births in MongoDB while the claimant signs the Solana transaction that transfers the birth fee and creates the frozen Metaplex Core asset.
-
-After confirmation, the genome is deterministically mutated and the organism, bloodline and permanent metadata are finalized.
-
-The legacy Anchor path is not called by current mainnet reproduction. `SPORE_PROGRAM_ID` remains a stable SPØR identity namespace.
-
-### Stack
-
-```text
-Mobile      Expo + React Native + TypeScript + Skia
-API         Next.js + TypeScript
-Database    MongoDB + Mongoose
-Solana      Mobile Wallet Adapter + Token-2022 + Metaplex Core
-Indexing    Helius
-Core logic  Rust + WASM
+  UI -->|HTTPS JSON| API
+  Scan --> UI
+  UI --- Shared
+  API --- Shared
+  MWA <-->|sign in / sign seal| Wallet
+  UI --> MWA
+  API --> DB
+  Cron --> API
+  API -->|surveys, pools, OHLCV| CG
+  API -->|after Save| Helius
+  API -->|co-sign + submit| Devnet
 ```
 
-### Repository
+## Environment setup
 
-```text
-spore-seeker-zero/
-├── apps/
-│   ├── mobile/
-│   ├── api/
-│   └── web/
-├── packages/
-│   ├── shared/
-│   └── spore-core-wasm/
-├── crates/
-│   ├── spore-core/
-│   └── spore-core-wasm/
-├── programs/
-│   └── spore/
-├── scripts/
-└── docs/
+Both apps ship a `.env.example`. **Secrets live only in the server environment.** The app gets nothing but the public server URL (`EXPO_PUBLIC_*`).
+
+**Server**, [`apps/wild/.env.example`](apps/wild/.env.example) → copy it to `apps/wild/.env.local`:
+
+| Variable | Purpose |
+| --- | --- |
+| `COINGECKO_API_KEY` | CoinGecko API key (server only) |
+| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Database. Without them a local SQLite file at `data/wild.db` is used |
+| `HELIUS_API_KEY` | Mainnet read-only checks for the SGT and the SPØR companion |
+| `WILD_SECURITY_KEY` | 32-byte hex HMAC key (sightings, creature codes) |
+| `WILD_SEAL_FEE_PAYER` | Devnet-only fee payer for world-first seals (base58 or JSON byte array). Fund it at <https://faucet.solana.com> |
+| `WILD_OPS_TOKEN`, `CRON_SECRET` | Ops endpoint and cron authentication |
+
+```powershell
+npm ci
 ```
 
-npm workspaces:
-
-```text
-apps/mobile
-apps/api
-apps/web
-packages/shared
-packages/spore-core-wasm
+```powershell
+npm run dev --workspace @spore/wild
 ```
 
----
-
-# Getting Started
-
-## Requirements
-
-Recommended development environment:
-
-- Git
-- Node.js 22.13+
-- npm
-- JDK 17
-- Android SDK / Android Studio
-- EAS CLI 24.3.0+
-
-Local EAS Android builds require **Linux or macOS**.
-
-On Windows, use **WSL** with the JDK and Android SDK configured inside WSL.
-
----
-
-## Clone & Install
-
-```bash
-git clone https://github.com/DjuraArchaeoloper/spore-seeker-zero.git
-cd spore-seeker-zero
-npm install
+```powershell
+npm test --workspace @spore/wild
 ```
 
-Run `npm install` once from the repository root. It installs all npm workspaces.
+**App**, [`apps/wild-mobile/.env.example`](apps/wild-mobile/.env.example). The build scripts set these:
 
-The committed WASM output is used during normal installation. Rust and Anchor tooling are only required when modifying those parts of the project.
-
----
-
-# API
-
-API source:
-
-```text
-apps/api/
+```powershell
+cd apps/wild-mobile; npm ci
 ```
 
-Use the checked-in environment examples:
-
-```text
-.env.example
-devnet.env.example
-mainnet.env.example
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build-preview-apk.ps1 -ApiUrl https://spor-wild.vercel.app -Clean
 ```
 
-Create your local file:
-
-```text
-apps/api/.env
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build-release-apk.ps1
 ```
 
-Never commit it.
+The release script signs with a keystore kept **outside the repo** (`%USERPROFILE%\.spor-wild\release\`). See [apps/wild-mobile/docs/DAPP_STORE.md](apps/wild-mobile/docs/DAPP_STORE.md).
 
-Core startup configuration includes:
+## Known limitations
 
-```env
-SPORE_ENV=
-SPORE_SOLANA_CLUSTER=
-SPORE_PROGRAM_ID=
-MONGODB_URI=
-```
+- **Android only.** Mobile Wallet Adapter has no iOS equivalent. The game runs on Solana **devnet**: the seal and wallet sign-in use devnet, while SGT and companion checks read mainnet.
+- **World-first seal needs a funded fee payer.** If the devnet fee payer runs dry, the app says sealing is "resting" and the world first is kept, to be sealed later. The public devnet RPC faucet is closed, so top it up at faucet.solana.com.
+- **Market freshness.** Habitats refresh about every 30 minutes on demand, plus a daily pre-warm. If CoinGecko is unreachable and nothing under 24 h old is cached, habitats show "last seen" or an honest "the wild is quiet" message, never invented creatures.
+- **Guest explorers live on the device** until saved to a wallet. Uninstalling an unsaved explorer loses its album.
+- **The MWA Fake Wallet** (emulator testing) issues a new account per fresh authorization. WILD reuses the cached authorization so save, remove and seal stay on one account.
+- CoinGecko terms: open questions about derived game mechanics are listed in [the compliance notes](apps/wild/docs/COINGECKO_COMPLIANCE.md).
 
-Mainnet additionally requires the Helius, SIWS, treasury, birth-fee, metadata, server-authority and asset-derivation configuration documented in `mainnet.env.example`.
+## Attribution
 
-`SPORE_REPRODUCTION_MODE` defaults to `server`; mainnet only supports server mode.
+Market data: **[Data provided by CoinGecko](https://www.coingecko.com/en/api)**. SPØR WILD is not affiliated with or endorsed by CoinGecko. Sound effects are synthesized for this project and released under CC0 ([licenses](apps/wild-mobile/assets/sfx/LICENSES.md)). Built on the [Solana Mobile](https://solanamobile.com) Expo template.
 
-Devnet Test-SGT and bootstrap configuration is documented in `devnet.env.example`.
+## Disclaimer
 
-Prepare MongoDB indexes from the repository root:
-
-```bash
-npm run prepare:indexes -w @spore/api
-```
-
-Run the API:
-
-```bash
-npm run dev -w @spore/api
-```
-
-Production API:
-
-```text
-https://api.sporseekerzero.fun
-```
-
-Useful public endpoints:
-
-```text
-GET /api/species
-GET /api/organisms/:organismNumber
-GET /api/nft/:organismNumber
-GET /api/nft/:organismNumber/image
-```
-
-`GET /api/organisms/me` and reproduction endpoints require an authenticated SPØR bearer session.
-
----
-
-# Mobile
-
-SPØR uses Solana Mobile Wallet Adapter, so **Expo Go cannot run the real wallet flow**.
-
-Use an Android custom build on a Seeker or another compatible Android device.
-
-From:
-
-```bash
-cd apps/mobile
-```
-
-Build profiles:
-
-```text
-development → devnet development-client APK
-preview     → devnet internal APK
-dapp-store  → mainnet APK
-production  → mainnet store build / AAB
-```
-
-Android packages:
-
-```text
-SPØR Dev → com.spor.seekerzero.dev
-SPØR     → com.spor.seekerzero
-```
-
-This allows devnet and mainnet builds to exist on the same device.
-
-Before building, make sure stale mobile environment overrides are not present:
-
-```bash
-for v in $(env | cut -d= -f1 | grep '^EXPO_PUBLIC_SPORE_'); do
-  unset "$v"
-done
-```
-
-The selected EAS profile supplies the correct mobile environment.
-
----
-
-## Build Devnet APK
-
-```bash
-npx eas-cli build \
-  --platform android \
-  --profile preview \
-  --local \
-  --output ./spor-devnet.apk
-```
-
-Output:
-
-```text
-apps/mobile/spor-devnet.apk
-```
-
----
-
-## Build Mainnet APK
-
-```bash
-npx eas-cli build \
-  --platform android \
-  --profile dapp-store \
-  --local \
-  --output ./spor-mainnet.apk
-```
-
-Output:
-
-```text
-apps/mobile/spor-mainnet.apk
-```
-
-The `dapp-store` and `production` profiles connect to live mainnet infrastructure and may spend real SOL.
-
----
-
-## Development With Metro
-
-First build and install the development client:
-
-```bash
-npx eas-cli build \
-  --platform android \
-  --profile development \
-  --local \
-  --output ./spor-dev-client.apk
-```
-
-Install it on the Android device, then run:
-
-```bash
-npx expo start --dev-client
-```
-
-For the real wallet / SGT flow, use a Seeker or another Android device with a compatible Solana wallet.
-
-Optional type check:
-
-```bash
-npx tsc --noEmit
-```
-
----
-
-# Production
-
-SPØR is live on Solana mainnet in server reproduction mode with:
-
-```text
-Seeker Zero
-Organism #000000
-Generation 0
-```
-
-Current mainnet birth fee:
-
-```text
-0.02 SOL
-20,000,000 lamports
-```
-
-Current server-mode validation cap:
-
-```text
-0.1 SOL
-100,000,000 lamports
-```
-
-The legacy Anchor path retains its older fee limit and is not used for current production births.
-
-`SPORE_METADATA_BASE_URI` must be the stable HTTPS API origin without a trailing slash:
-
-```text
-https://api.sporseekerzero.fun
-```
-
-Permanent organism metadata is derived as:
-
-```text
-{base}/api/nft/{organismNumber}
-```
-
-The treasury, birth fee and metadata base URI are copied into the canonical Species state during the one-time Seeker Zero bootstrap.
-
-Changing those environment variables later does not automatically change the live Species configuration.
-
----
-
-# Security
-
-Never commit or expose:
-
-- `.env` files
-- MongoDB credentials
-- Helius secrets
-- server-authority private keys
-- asset-derivation secrets
-- sponsor/private-key material
-
-`SPORE_TREASURY` is a **public address**. No treasury private key belongs in API configuration.
-
-Every `EXPO_PUBLIC_*` variable is embedded in the Android application and must be treated as public.
-
-Never put private keys, backend secrets, privileged RPC credentials or Helius secrets in mobile environment variables.
-
-Seeker Zero bootstrap is a **one-time deployment operation** and is not required for normal cloning, development or builds.
-
----
-
-## Philosophy
-
-SPØR is not a generic Web3 game.
-
-There is no marketplace, XP grind or pay-to-win biology.
-
-The product is the species itself:
-
-> **one organism → one spore → one new Seeker → one growing bloodline**
-
-**It started with Seeker Zero.**
-## Symbiosis · Long Tail Consumer Apps entry
-
-Symbiosis is the feature added for the December 2026 Long Tail build window.
-A finalized SPØR birth can discover a Solana liquidity pool as its habitat.
-The mobile specimen breathes and glows with the latest pool observation. The
-read-only observatory at `/symbiosis` opens the same organism and bloodline
-without a Seeker or a wallet.
-
-### How CoinGecko API is used
-
-The API builds a daily catalogue of young Solana pools from CoinGecko Megafilter
-and refreshes tracked pools in batches. Reserves, volume, swaps, absolute price
-movement and age shape the creature's presentation. Baseline and current readings
-have distinct timestamps and linked CoinGecko attribution.
-
-### How Solana is used
-
-Mobile reproduction uses SGT identity and a confirmed Solana settlement to create
-a frozen Metaplex Core birth certificate. The SPØR server finalizes the genome
-and bloodline. Symbiosis tracks real Solana pools and records the habitat
-association in MongoDB.
-
-See [the Symbiosis runbook](docs/SYMBIOSIS.md) for local setup, verification,
-the demo sequence and submission checklist.
+SPØR WILD is a game. Creatures are game characters generated from public token data. Catching, collecting, sealing or sharing a creature never buys, sells, holds or recommends any token. Rarity describes observed trading activity, not value, and nothing here is financial advice. Market data may be delayed or wrong. Devnet transactions have no monetary value.

@@ -21,13 +21,17 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         'android.permission.WRITE_EXTERNAL_STORAGE',
         'android.permission.USE_BIOMETRIC',
         'android.permission.USE_FINGERPRINT',
+        // expo-audio asks for it for earpiece/speaker routing; WILD only plays short effects through the default
+        // output, so the game keeps Run 2's permission set (camera + network).
+        'android.permission.MODIFY_AUDIO_SETTINGS',
       ],
     },
     plugins: [
       ...(config.plugins ?? []),
       // Internal devnet builds may talk to a WILD server on the developer's machine (adb reverse, http://localhost).
       // Release builds keep Android's default: HTTPS only.
-      ['expo-build-properties', { android: { usesCleartextTraffic: !release } }],
+      // Release APKs compress their native libraries (about half the download; Android extracts them on install).
+      ['expo-build-properties', { android: { usesCleartextTraffic: !release, useLegacyPackaging: release } }],
     ],
     extra: {
       ...config.extra,

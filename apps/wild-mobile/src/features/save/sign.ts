@@ -4,6 +4,25 @@ import type { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { api, type Challenge, type SignatureBody } from '@/features/game/api'
 
 type Wallet = Pick<ReturnType<typeof useMobileWallet>, 'signIn' | 'connectAnd' | 'chain' | 'identity'>
+type AuthorizeSession = { authorize: (params: { chain: string; identity: unknown; auth_token?: string }) => Promise<{ accounts: { address: string }[] }> }
+
+/**
+ * Authorizes inside an open wallet session, reusing the cached authorization when there is one. A fresh authorize can
+ * hand back a different account (the MWA Fake Wallet mints one per authorization), so the account that just signed in
+ * must be reauthorized, not replaced. Falls back to a fresh authorize only if the wallet rejects the old token.
+ */
+export async function authorizeInSession(session: AuthorizeSession, wallet: Pick<Wallet, 'chain' | 'identity'>) {
+  const token = (wallet as { store?: { $authToken?: { get(): string | undefined } } }).store?.$authToken?.get()
+  if (token) {
+    try {
+      return await session.authorize({ chain: wallet.chain, identity: wallet.identity, auth_token: token })
+    } catch (error) {
+      // Same rule as wallet-ui's own authorizeMobileWalletSession: only a refused token earns a fresh authorize.
+      if (field(error, 'code') !== 'ERROR_AUTHORIZATION_FAILED') throw error
+    }
+  }
+  return session.authorize({ chain: wallet.chain, identity: wallet.identity })
+}
 export type WalletProblem = 'rejected' | 'no_wallet' | 'failed'
 
 const base64 = (bytes: Uint8Array) => getBase64Decoder().decode(bytes)
@@ -59,7 +78,7 @@ export async function signChallenge(wallet: Wallet, purpose: 'link' | 'unlink'):
   let body: SignatureBody | null = null
   await wallet.connectAnd(async (session) => {
     const mwa = session as unknown as FallbackSession
-    const auth = await mwa.authorize({ chain: wallet.chain, identity: wallet.identity })
+    const auth = await authorizeInSession(mwa, wallet)
     const account = auth.accounts[0]
     const address = getBase58Decoder().decode(getBase64Encoder().encode(account.address))
     const message = new TextEncoder().encode(createSignInMessageText({ ...challenge.payload, address }))
