@@ -25,7 +25,9 @@ let ready = false
 function setup() {
   if (ready) return
   ready = true
-  void setAudioModeAsync({ interruptionMode: 'mixWithOthers', playsInSilentMode: false, shouldPlayInBackground: false }).catch(() => undefined)
+  // playsInSilentMode: on Android expo-audio otherwise refuses to play whenever the ringer is on vibrate or silent,
+  // which is how most phones sit. Game sounds follow the media volume and WILD's own mute toggle instead.
+  void setAudioModeAsync({ interruptionMode: 'mixWithOthers', playsInSilentMode: true, shouldPlayInBackground: false }).catch(() => undefined)
 }
 
 export const isMuted = () => storage.getBoolean('muted') ?? false
