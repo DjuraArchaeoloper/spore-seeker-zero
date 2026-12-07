@@ -46,3 +46,7 @@ app-example
 *.apk
 *.apk.sha256
 
+
+# Rendered demo videos (large); stills, contact sheet and licenses stay tracked
+docs/video/*.mp4
+docs/video/*.video.mp4
