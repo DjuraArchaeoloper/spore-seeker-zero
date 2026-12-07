@@ -13,7 +13,7 @@ Legend: ✅ done · ⏳ owner action · ⚠️ needs attention
 | ✅ | **Signed with a dedicated release key**, not the debug key. DN `CN=SPOR WILD, O=SPOR, C=RS`, RSA 4096, valid 10,000 days. | SHA-256 `28:95:92:E1:A2:29:41:1A:98:BE:01:20:38:28:DA:E3:3D:EB:E7:2A:AD:78:F6:7D:6B:00:5B:26:AD:63:2D:24` |
 | ✅ | **Keystore outside the repo:** `%USERPROFILE%\.spor-wild\release\spor-wild-release.jks`, with its passwords in `keystore.properties` next to it. Never committed (checked by the secrets audit). | |
 | ⏳ | **Back up the keystore now.** Copy `spor-wild-release.jks` and `keystore.properties` to two places you control, for example a password manager attachment and an encrypted USB stick. Every update must be signed with this key; lose it and the listing can never be updated. Use a different key if you also ship to Google Play. | |
-| ✅ | **Version** `1.0.0` (versionCode 1), set in `app.json`. Bump both for every update. | |
+| ✅ | **Version** `1.0.1` (versionCode 2), set in `app.json`. Bump both for every update. | |
 | ✅ | **Size:** arm64-v8a + x86_64 with compressed native libraries (about 64 MB, down from 140 MB). | |
 | ✅ | **Permissions:** CAMERA (Scan), INTERNET, ACCESS_NETWORK_STATE, VIBRATE, WAKE_LOCK. RECORD_AUDIO, storage, biometric, SYSTEM_ALERT_WINDOW and MODIFY_AUDIO_SETTINGS are blocked in `app.config.ts`, because SPØR v7 was rejected for excess permissions (PER-001). | |
 | ✅ | **No secrets in the APK.** Only `EXPO_PUBLIC_WILD_API_URL` (the public server URL) is baked in. | |

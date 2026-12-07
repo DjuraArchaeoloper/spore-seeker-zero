@@ -4,7 +4,7 @@
 
 > **Hackathon submission: branch [`feat/wild-mobile`](https://github.com/DjuraArchaeoloper/spore-seeker-zero/tree/feat/wild-mobile).** `master` is the earlier SPØR / Seeker Zero app and does not contain WILD.
 >
-> **APK:** [`spor-wild-release.apk`](https://github.com/DjuraArchaeoloper/spore-seeker-zero/releases/download/v1.0.0-longtail-hackathon/spor-wild-release.apk) from the GitHub Release [`v1.0.0-longtail-hackathon`](https://github.com/DjuraArchaeoloper/spore-seeker-zero/releases/tag/v1.0.0-longtail-hackathon) (64,076,442 bytes, SHA-256 `0c75aaa6bc976dacef72b2626faa17b14c089608bc166b731a11654a2b80b1e1`). **Server:** <https://spor-wild.vercel.app>.
+> **APK:** [`spor-wild-release.apk`](https://github.com/DjuraArchaeoloper/spore-seeker-zero/releases/download/v1.0.1-longtail-hackathon/spor-wild-release.apk) from the GitHub Release [`v1.0.1-longtail-hackathon`](https://github.com/DjuraArchaeoloper/spore-seeker-zero/releases/tag/v1.0.1-longtail-hackathon) (64,089,338 bytes, SHA-256 `0c7eadc0039fea04453964cfc2b0f77620fc6dc0474c1cbece8a9532d5f691b9`). **Server:** <https://spor-wild.vercel.app>.
 
 <p align="center">
   <img src="apps/wild-mobile/docs/screens/run3/hero.gif" alt="Catching a creature in the Storm Belt, the sticker reveal and the album" width="320" />
@@ -52,7 +52,8 @@ All market data comes from CoinGecko's on-chain (GeckoTerminal) API, called **se
 | The species page's 48-hour motion | `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour` |
 | **Scan to Discover**: any token's QR (an address or Solana Pay `spl-token`) | `GET /onchain/networks/solana/tokens/{mint}/pools` |
 
-- **Rarity** is observed activity: fewer than 100 swaps in 24 h is *Elusive*, 100–999 *Uncommon*, 1,000+ *Common*. Swaps, liquidity and the 24 h price move drive how a creature swims.
+- **Rarity** is observed activity: fewer than 100 swaps in 24 h is *Elusive*, 100–999 *Uncommon*, 1,000+ *Common*. 
+- **Living expression** (same rules as the WILD web): in the field a creature swims faster when its pool's latest 24 h swap count is high and sways wider when its 24 h price move is large. On its species page it glows brighter or dimmer as pool volume rises or falls against an earlier reading (an archived survey, else the hourly bars of the day before), its hue shifts with the price move, and the page names the change with both reading times. Identity never changes; with no fresh reading a creature moves at its natural pace.
 - **Identity is the mint**, so the same token is always the same creature. Market data only decorates it. Missing data stays missing: nothing is relabelled as live, and **no reading older than 24 h is ever shown** (CoinGecko API Terms s.6.1).
 - **Budget:** CoinGecko calls are coordinated in the database across serverless instances, with per-minute and daily ceilings, de-duplicated jobs and backoff. A daily cron pre-warms every habitat.
 - Attribution "Data provided by CoinGecko", linking to <https://www.coingecko.com/en/api>, appears wherever market data does. See [apps/wild/docs/COINGECKO_COMPLIANCE.md](apps/wild/docs/COINGECKO_COMPLIANCE.md).
@@ -73,7 +74,7 @@ All market data comes from CoinGecko's on-chain (GeckoTerminal) API, called **se
 
 **You need:** an Android phone (a Solana Seeker is ideal) or an emulator, and for the wallet features a Mobile Wallet Adapter wallet: Seed Vault on Seeker, Phantom or Solflare, or the MWA Fake Wallet on an emulator.
 
-1. Download [`spor-wild-release.apk`](https://github.com/DjuraArchaeoloper/spore-seeker-zero/releases/download/v1.0.0-longtail-hackathon/spor-wild-release.apk) from the GitHub Release [`v1.0.0-longtail-hackathon`](https://github.com/DjuraArchaeoloper/spore-seeker-zero/releases/tag/v1.0.0-longtail-hackathon) and check it against the `.sha256` next to it (`0c75aaa6…80b1e1`). Or build it yourself (below).
+1. Download [`spor-wild-release.apk`](https://github.com/DjuraArchaeoloper/spore-seeker-zero/releases/download/v1.0.1-longtail-hackathon/spor-wild-release.apk) from the GitHub Release [`v1.0.1-longtail-hackathon`](https://github.com/DjuraArchaeoloper/spore-seeker-zero/releases/tag/v1.0.1-longtail-hackathon) and check it against the `.sha256` next to it (`0c7eadc0…f691b9`). Or build it yourself (below).
 2. Turn on USB debugging (Settings → About → tap Build number 7 times → Developer options → USB debugging), then run:
    ```powershell
    adb install -r spor-wild-release.apk
@@ -169,8 +170,7 @@ The release script signs with a keystore kept **outside the repo** (`%USERPROFIL
 ## Known limitations
 
 - **Android only.** Mobile Wallet Adapter has no iOS equivalent. The game runs on Solana **devnet**: the seal and wallet sign-in use devnet, while SGT and companion checks read mainnet.
-- **The Seeker Wallet blocks the devnet seal.** Its scam protection rejects the seal transaction ("Scam site detected"; the app shows "No seal this time. Your world first is still yours."). Use **Solflare on devnet** instead: verified on the Seeker (seal `2CpmyR…cVgC`). Solflare adds priority-fee instructions before signing, which the server accepts within a cap. Sign-in and Save work with the Seeker Wallet. WILD never switches the seal to mainnet.
-- **Seal with the wallet app you last signed in with.** WILD reuses the cached wallet authorization; a different wallet app holding the same account silently rejects it, and the app reports "No seal this time". Signing in again with that wallet app fixes it.
+- **The Seeker Wallet blocks the devnet seal.** Its scam protection rejects the seal transaction ("Scam site detected"; the app shows "No seal this time. Your world first is still yours."). Use **Solflare on devnet** instead: verified on the Seeker (seals `2CpmyR…cVgC` and `55Azuj…ApPX`, the second signed in with the Seeker Wallet and sealed in Solflare). Solflare adds priority-fee instructions before signing, which the server accepts within a cap. Sign-in and Save work with the Seeker Wallet. WILD never switches the seal to mainnet.
 - **World-first seal needs a funded fee payer.** The devnet fee payer holds 1 SOL; a seal costs 10,000 lamports (two signatures), so about 100 seals per 0.001 SOL. If it ever runs dry, the app says sealing is "resting" and the world first is kept, to be sealed later. The public devnet RPC faucet is closed, so top it up at faucet.solana.com.
 - **Market freshness.** Habitats refresh about every 30 minutes on demand, plus a daily pre-warm. If CoinGecko is unreachable and nothing under 24 h old is cached, habitats show "last seen" or an honest "the wild is quiet" message, never invented creatures.
 - **Guest explorers live on the device** until saved to a wallet. Uninstalling an unsaved explorer loses its album.
