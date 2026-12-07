@@ -1,7 +1,7 @@
 import { getBase58Decoder, getBase64Decoder, getBase64Encoder, getTransactionDecoder, getTransactionEncoder, type Transaction } from '@solana/kit'
 import type { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { api, type Seal } from '@/features/game/api'
-import { authorizeInSession } from '@/features/save/sign'
+import { authorizeInSession, withAuthorizedSession } from '@/features/save/sign'
 
 type Wallet = Pick<ReturnType<typeof useMobileWallet>, 'connectAnd' | 'chain' | 'identity'>
 
@@ -29,13 +29,13 @@ export async function sealWorldFirst(wallet: Wallet, mint: string): Promise<Seal
   if (!prepared.transaction || !prepared.wallet) throw new Error('The seal could not be prepared.')
   const unsigned = getTransactionDecoder().decode(getBase64Encoder().encode(prepared.transaction))
   let signed: Transaction | null = null
-  await wallet.connectAnd(async (session) => {
+  await withAuthorizedSession(wallet, (useToken) => wallet.connectAnd(async (session) => {
     const mwa = session as unknown as SealSession
-    const auth = await authorizeInSession(mwa, wallet)
+    const auth = await authorizeInSession(mwa, wallet, useToken)
     const addresses = auth.accounts.map((account) => getBase58Decoder().decode(getBase64Encoder().encode(account.address)))
     if (!addresses.includes(prepared.wallet!)) throw new SealWalletMismatch(prepared.wallet!)
     ;[signed] = await mwa.signTransactions({ transactions: [unsigned] })
-  })
+  }))
   if (!signed) throw new Error('The wallet did not sign.')
   const wire = getBase64Decoder().decode(getTransactionEncoder().encode(signed) as Uint8Array)
   const result = await api.sealSubmit(mint, wire)

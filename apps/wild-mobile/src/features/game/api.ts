@@ -42,6 +42,8 @@ export type Sighting = {
   daily: boolean
   weekly: boolean
   catchable: boolean
+  /** The habitat survey's current reading for this pool; null once it is older than 24 h (never shown stale). */
+  signal?: { ageDays: number | null; priceMovement24hPct: number | null; swaps24h: number | null } | null
 }
 export type Habitat = HabitatInfo & {
   status: 'live' | 'cached' | 'stale' | 'unavailable'

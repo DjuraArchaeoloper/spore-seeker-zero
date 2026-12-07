@@ -1,8 +1,10 @@
 import { router } from 'expo-router'
+import { useMemo } from 'react'
 import { Text, View, useWindowDimensions } from 'react-native'
 import Animated from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CreatureScene, useCreatures } from '@/features/creatures/creature-canvas'
+import { sightingMotion } from '@/features/creatures/expression'
 import { useGame } from '@/features/game/game-provider'
 import { look } from '@/features/look/tokens'
 import { Card, Display, PrimaryButton, sceneText, TextButton, usePop } from '@/features/look/ui'
@@ -16,11 +18,12 @@ export default function Welcome() {
   const { world, error, offline, nextSighting, begin, refreshWorld } = useGame()
   const { width, height } = useWindowDimensions()
   const insets = useSafeAreaInsets()
-  const sightings = (world?.habitats ?? []).flatMap((habitat) => habitat.sightings.filter((s) => s.species && s.catchable))
+  const sightings = useMemo(() => (world?.habitats ?? []).flatMap((habitat) => habitat.sightings.filter((s) => s.species && s.catchable)), [world])
   const daily = world?.habitats.find((habitat) => habitat.daily)
   // The first scene a player sees: today's expedition habitat, else the bright Hatchery Shoals.
   const scene = daily?.id ?? 'shoals'
   const creatures = useCreatures(sightings.slice(0, 8).map((s) => s.mint))
+  const motion = useMemo(() => creatures.map((c) => sightingMotion(sightings.find((s) => s.mint === c.mint))), [creatures, sightings])
   const headline = usePop(120)
   const action = usePop(320)
   const first = nextSighting()
@@ -39,7 +42,7 @@ export default function Welcome() {
     <View style={{ flex: 1, backgroundColor: look.paper }}>
       <HabitatScene habitat={scene} width={width} height={height} />
       <View style={{ position: 'absolute', top: height * 0.16, left: 0 }}>
-        <CreatureScene creatures={creatures} width={width} height={height * 0.5} radius={52} top={0.2} bottom={0.9} light={{ rim: habitatWorld[scene].rim, bounce: habitatWorld[scene].bounce.color, bounceAmount: habitatWorld[scene].bounce.amount, rimPass: false }} />
+        <CreatureScene creatures={creatures} motion={motion} width={width} height={height * 0.5} radius={52} top={0.2} bottom={0.9} light={{ rim: habitatWorld[scene].rim, bounce: habitatWorld[scene].bounce.color, bounceAmount: habitatWorld[scene].bounce.amount, rimPass: false }} />
       </View>
       <View style={{ paddingTop: insets.top + 14, paddingHorizontal: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <Text style={[{ fontFamily: look.display, fontSize: 22, letterSpacing: 1.5 }, sceneText]}>SPØR WILD</Text>

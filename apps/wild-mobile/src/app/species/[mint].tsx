@@ -6,6 +6,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CreatureArt, useCreature } from '@/features/creatures/creature-canvas'
+import { formName, livingLook, NEUTRAL_LOOK, previous, significantChange } from '@/features/creatures/expression'
+import { world as habitatWorld } from '@/features/world/world'
 import { api, isOffline, type Observation, type SpeciesDetail } from '@/features/game/api'
 import { useGame } from '@/features/game/game-provider'
 import { LoadingCreature } from '@/features/look/loading'
@@ -89,6 +91,12 @@ export default function Species() {
   const current = detail?.evolution.current ?? null
   const historical = detail?.evolution.historical ?? null
   const since = detail?.sinceCaught ?? null
+  // Living expression (web Evolution): latest reading vs an earlier one. No reading = the neutral, resting look.
+  const baseline = previous(current, detail?.evolution.earlier ?? null, historical)
+  const living = current ? livingLook(current, baseline) : NEUTRAL_LOOK
+  const change = current ? significantChange(current, detail?.evolution.earlier ?? null) : null
+  const mood = change?.label ?? formName(current, living)
+  const habitatId = detail?.habitat?.id ?? held?.habitat ?? null
   const finder = detail?.firstDiscovery
   const art = Math.min(width - 80, 280)
 
@@ -112,7 +120,8 @@ export default function Species() {
 
         <View style={{ alignItems: 'center' }}>
           <View style={{ width: art, height: art, borderRadius: look.radius, backgroundColor: habitat?.color ?? look.ground, borderWidth: look.outline, borderColor: look.ink, alignItems: 'center', justifyContent: 'center' }}>
-            <CreatureArt creature={creature} size={art * 1.06} mode={held ? 'sticker' : 'plain'} sheen={held ? rarity.sheen : []} />
+            <CreatureArt creature={creature} size={art * 1.06} mode={held ? 'sticker' : 'plain'} sheen={held ? rarity.sheen : []}
+              look={living} glow={habitatId ? habitatWorld[habitatId].glow : undefined} />
           </View>
         </View>
 
@@ -152,7 +161,13 @@ export default function Species() {
 
             <Card style={{ gap: 4 }}>
               <Text style={{ fontFamily: look.textHeavy, fontSize: 17, color: look.ink }}>What sets its mood</Text>
-              <Body size={13}>Its motion comes from readings of one monitored trading pool.</Body>
+              <Body size={13}>Its look comes from its mint and never changes. Its mood follows one monitored pool: tempo from the latest 24-hour swaps, glow from pool volume against an earlier reading, color from the 24-hour price move.</Body>
+              <Text style={{ fontFamily: look.textHeavy, fontSize: 15, color: look.ink, marginTop: 4 }}>{mood}</Text>
+              {current ? (
+                <Body size={12}>{change ? `${change.detail}. ` : ''}{baseline
+                  ? `Reading ${relativeTime(current.observedAt)} compared with ${baseline.source === 'survey' ? 'an archived survey' : 'the hourly bars of the day before'} from ${relativeTime(baseline.observedAt)}.`
+                  : `Reading ${relativeTime(current.observedAt)}; no earlier reading to compare yet, so its glow and size stay at rest.`}</Body>
+              ) : null}
               {current ? (
                 <>
                   <Row label="Swaps (24 h)" value={swaps(current) === null ? 'not reported' : count.format(swaps(current)!)} />

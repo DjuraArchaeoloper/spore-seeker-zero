@@ -9,6 +9,7 @@ import { adoptToken, api, ApiError, isOffline } from '@/features/game/api'
 import { flags, useGame } from '@/features/game/game-provider'
 import { showTab } from '@/features/game/navigation'
 import { signChallenge, walletProblem } from '@/features/save/sign'
+import { useSheetPresence } from '@/features/look/sheets'
 import { LoadingCreature } from '@/features/look/loading'
 import { look, shortAddress } from '@/features/look/tokens'
 import { Body, Card, Display, PrimaryButton, TextButton } from '@/features/look/ui'
@@ -31,6 +32,7 @@ export default function Save() {
   const { mode } = useLocalSearchParams<{ mode?: string }>()
   const unlink = mode === 'unlink'
   const wallet = useMobileWallet()
+  useSheetPresence()
   const { me, collection, refreshMe, refreshCollection, refreshWorld } = useGame()
   const insets = useSafeAreaInsets()
   const [state, setState] = useState<State>({ step: 'intro' })

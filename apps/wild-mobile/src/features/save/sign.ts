@@ -6,22 +6,48 @@ import { api, type Challenge, type SignatureBody } from '@/features/game/api'
 type Wallet = Pick<ReturnType<typeof useMobileWallet>, 'signIn' | 'connectAnd' | 'chain' | 'identity'>
 type AuthorizeSession = { authorize: (params: { chain: string; identity: unknown; auth_token?: string }) => Promise<{ accounts: { address: string }[] }> }
 
+/** The cached authorization was refused and the wallet closed the session before a fresh authorize could run. */
+export class StaleAuthorization extends Error {
+  constructor(readonly cause: unknown) {
+    super('The wallet refused the saved authorization.')
+  }
+}
+
 /**
  * Authorizes inside an open wallet session, reusing the cached authorization when there is one. A fresh authorize can
- * hand back a different account (the MWA Fake Wallet mints one per authorization), so the account that just signed in
- * must be reauthorized, not replaced. Falls back to a fresh authorize only if the wallet rejects the old token.
+ * hand back a different account (the MWA Fake Wallet mints one per authorization), so the account that signed in is
+ * reauthorized, not replaced. The cached token may belong to another wallet app (signed in with the Seeker Wallet,
+ * now sealing with Solflare): a wallet can refuse it with any error, so any refusal earns a fresh authorize in the same
+ * session; if the wallet already closed that session, StaleAuthorization tells the caller to start a new one without
+ * the token. A user declining the fresh authorize is never retried.
  */
-export async function authorizeInSession(session: AuthorizeSession, wallet: Pick<Wallet, 'chain' | 'identity'>) {
-  const token = (wallet as { store?: { $authToken?: { get(): string | undefined } } }).store?.$authToken?.get()
+export async function authorizeInSession(session: AuthorizeSession, wallet: Pick<Wallet, 'chain' | 'identity'>, useToken = true) {
+  const token = useToken ? (wallet as { store?: { $authToken?: { get(): string | undefined } } }).store?.$authToken?.get() : undefined
   if (token) {
     try {
       return await session.authorize({ chain: wallet.chain, identity: wallet.identity, auth_token: token })
     } catch (error) {
-      // Same rule as wallet-ui's own authorizeMobileWalletSession: only a refused token earns a fresh authorize.
-      if (field(error, 'code') !== 'ERROR_AUTHORIZATION_FAILED') throw error
+      console.warn('[wild-wallet] cached authorization refused', field(error, 'code'), error instanceof Error ? error.message : String(error))
+      try {
+        return await session.authorize({ chain: wallet.chain, identity: wallet.identity })
+      } catch (fresh) {
+        if (field(fresh, 'code') === 'ERROR_AUTHORIZATION_FAILED') throw fresh // the user declined
+        throw new StaleAuthorization(fresh)
+      }
     }
   }
   return session.authorize({ chain: wallet.chain, identity: wallet.identity })
+}
+
+/** Runs a wallet session that starts with authorizeInSession; one retry without the cached token if it was stale. */
+export async function withAuthorizedSession<T>(wallet: Pick<Wallet, 'connectAnd'>, run: (useToken: boolean) => Promise<T>) {
+  try {
+    return await run(true)
+  } catch (error) {
+    if (!(error instanceof StaleAuthorization)) throw error
+    console.warn('[wild-wallet] retrying in a new session without the cached authorization')
+    return run(false)
+  }
 }
 export type WalletProblem = 'rejected' | 'no_wallet' | 'failed'
 
@@ -76,9 +102,9 @@ export async function signChallenge(wallet: Wallet, purpose: 'link' | 'unlink'):
   // built here with the same createSignInMessageText the server uses to rebuild it from its stored payload, so no
   // network call happens while the wallet is in front (backgrounded apps can lose DNS mid-session).
   let body: SignatureBody | null = null
-  await wallet.connectAnd(async (session) => {
+  await withAuthorizedSession(wallet, (useToken) => wallet.connectAnd(async (session) => {
     const mwa = session as unknown as FallbackSession
-    const auth = await authorizeInSession(mwa, wallet)
+    const auth = await authorizeInSession(mwa, wallet, useToken)
     const account = auth.accounts[0]
     const address = getBase58Decoder().decode(getBase64Encoder().encode(account.address))
     const message = new TextEncoder().encode(createSignInMessageText({ ...challenge.payload, address }))
@@ -87,7 +113,7 @@ export async function signChallenge(wallet: Wallet, purpose: 'link' | 'unlink'):
       nonce: challenge.payload.nonce, method: 'signMessage', address,
       signedMessage: base64(message), signature: base64(splitSigned(message, signed)),
     }
-  })
+  }))
   if (!body) throw new Error('The wallet did not sign.')
   return body
 }

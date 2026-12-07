@@ -6,6 +6,7 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTim
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { OrganismRenderer } from '@/features/companion/organism-renderer'
 import { CreatureScene, CreatureStill, useCreature, useCreatures } from '@/features/creatures/creature-canvas'
+import { sightingMotion } from '@/features/creatures/expression'
 import { useUiFps } from '@/features/creatures/use-fps'
 import type { Habitat, HabitatId, Sighting } from '@/features/game/api'
 import { flags, useGame } from '@/features/game/game-provider'
@@ -37,6 +38,8 @@ export default function Catch() {
   const sightings = useMemo(() => (habitat?.sightings ?? []).filter((s) => s.species), [habitat])
   const swimming = useMemo(() => sightings.filter((s) => s.catchable).slice(0, 8), [sightings])
   const creatures = useCreatures(swimming.map((s) => s.mint))
+  // Living expression: each creature's tempo and sway follow its pool's current reading (neutral when missing).
+  const motion = useMemo(() => creatures.map((c) => sightingMotion(swimming.find((s) => s.mint === c.mint))), [creatures, swimming])
   const colour = look.habitats[selected]
   const [expired, setExpired] = useState(() => flags.get('sessionExpired'))
   // ?fps=N renders N creatures and reports UI-thread frame rate (performance check on the Seeker).
@@ -48,8 +51,9 @@ export default function Catch() {
     rim: light.rim, bounce: light.bounce.color, bounceAmount: light.bounce.amount,
     rimPass: probe > 0 && lit === 'rim', shadow: !(probe && lit === 'flat'),
   }
-  const all = (world?.habitats ?? []).flatMap((h) => h.sightings).filter((s) => s.species)
+  const all = useMemo(() => (world?.habitats ?? []).flatMap((h) => h.sightings).filter((s) => s.species), [world])
   const crowd = useCreatures(probe ? all.slice(0, probe).map((s) => s.mint) : [])
+  const crowdMotion = useMemo(() => crowd.map((c) => sightingMotion(all.find((s) => s.mint === c.mint))), [crowd, all])
   const report = useUiFps(probe > 0, `${probe} creatures${me?.companion ? ' + companion' : ''} lit=${lit ?? 'field'} bg=${bg ?? 'scene'}`)
 
   // An empty world on arrival (cold server cache) gets one more look; never a loop.
@@ -134,7 +138,7 @@ export default function Catch() {
       </View>
 
       <View style={{ flex: 1, justifyContent: 'center' }}>
-        <CreatureScene creatures={probe ? crowd : creatures} width={width} height={scene} radius={46} top={0.15} bottom={0.85}
+        <CreatureScene creatures={probe ? crowd : creatures} motion={probe ? crowdMotion : motion} width={width} height={scene} radius={46} top={0.15} bottom={0.85}
           light={fieldLight}
           onPick={(picked) => { const s = swimming.find((entry) => entry.mint === picked.mint); if (s) start(s) }} />
         {me?.companion ? <Companion genome={me.companion.genome} number={me.companion.organismNumber} width={width} /> : null}
