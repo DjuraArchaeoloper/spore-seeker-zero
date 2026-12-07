@@ -2,6 +2,10 @@
 
 **Every Solana token is a creature. Catch them on your Seeker.**
 
+> **Hackathon submission: branch [`feat/wild-mobile`](https://github.com/DjuraArchaeoloper/spore-seeker-zero/tree/feat/wild-mobile).** `master` is the earlier SPØR / Seeker Zero app and does not contain WILD.
+>
+> **APK:** [`spor-wild-release.apk`](https://github.com/DjuraArchaeoloper/spore-seeker-zero/releases/download/v1.0.0-longtail-hackathon/spor-wild-release.apk) from the GitHub Release [`v1.0.0-longtail-hackathon`](https://github.com/DjuraArchaeoloper/spore-seeker-zero/releases/tag/v1.0.0-longtail-hackathon) (64,076,442 bytes, SHA-256 `0c75aaa6bc976dacef72b2626faa17b14c089608bc166b731a11654a2b80b1e1`). **Server:** <https://spor-wild.vercel.app>.
+
 <p align="center">
   <img src="apps/wild-mobile/docs/screens/run3/hero.gif" alt="Catching a creature in the Storm Belt, the sticker reveal and the album" width="320" />
 </p>
@@ -30,7 +34,7 @@ This repository already held SPØR (Seeker Zero): `apps/mobile`, `apps/api`, `ap
 | New, Dec 2–3, SPØR side | Symbiosis habitat discovery for existing SPØR organisms (`apps/mobile`, `apps/api`, `apps/web`) | `3b9317c` … `33709ae` |
 | **New, Dec 3: WILD web** | `apps/wild` field experience, ecosystem, CoinGecko surveys | `8f2b996` onward |
 | **New, Dec 6: WILD mobile** | `apps/wild-mobile`, scaffolded from the official Solana Mobile template (`a76aae4`), plus the native API, Turso storage and the shared creature core | `a76aae4..HEAD` |
-| **New, Dec 7: Run 3** | Painterly lit habitats, reveal choreography, sound, devnet world-first seal, Show to a friend, release build | `02a0448`, `b3ba35f` and later |
+| **New, Dec 7: Run 3** | Painterly lit habitats, reveal choreography, sound, devnet world-first seal, Show to a friend, release build | `02a0448` … `HEAD` (release APK built from `178b87d`) |
 
 To list the commits: `git log --oneline a76aae4^..HEAD` (mobile, from the template) and `git log --oneline --since=2026-12-01` (everything in the window). Nothing in `apps/mobile`, `apps/api`, `apps/web` or `programs/` was changed for WILD.
 
@@ -61,7 +65,7 @@ All market data comes from CoinGecko's on-chain (GeckoTerminal) API, called **se
 | **Save your collection: signed save and restore** | Sign In With Solana through MWA. The server issues the SIWS payload and checks the signature, then links the wallet. Reinstall the app, sign in with the same wallet, and the album comes back. A signature only: no transaction, no fee. Wallets without native sign-in get the server's exact SIWS text signed in one MWA session. |
 | **Seeker Genesis Token** | After saving, the server checks the saved wallet for the SGT (mainnet, read-only via Helius; there is no devnet bypass) and shows a *Verified Seeker* stamp. |
 | **Companion from a Metaplex Core asset** | If the saved wallet owns a SPØR organism (a frozen Metaplex Core NFT), that organism swims beside you while you catch, drawn from its genome. |
-| **World-first seal on devnet** | Be first to catch a species and you can seal it: the server builds a devnet Memo transaction `SPOR-WILD:first:{mint}:{explorerIdHash}:{captureHash}`, paid by its own fee payer, with your saved wallet as a required signer. Your wallet signs with MWA `signTransactions` (never sign-and-send). The server checks the message byte for byte and your signature, co-signs, submits and confirms. Then the app shows *Sealed on Solana* with an Explorer link. One seal per world first. |
+| **World-first seal on devnet** | Be first to catch a species and you can seal it: the server builds a devnet Memo transaction `SPOR-WILD:first:{mint}:{explorerIdHash}:{captureHash}`, paid by its own fee payer, with your saved wallet as a required signer. Your wallet signs with MWA `signTransactions` (never sign-and-send). The server checks the message byte for byte and your signature, co-signs, submits and confirms. Then the app shows *Sealed on Solana* with an Explorer link. One seal per world first. Example, sealed from the release APK with the MWA Fake Wallet: [`Uagx3b…YrGd`](https://explorer.solana.com/tx/Uagx3b3GUwRLjAP3bsocyaNt8DDhsZCx2vQp8wLY1YsFk6JE9EzGaCqNedaqUS7kV9ouN72zG2UnSr2nQv7YrGd?cluster=devnet) (memo `SPOR-WILD:first:9V4iZc…Duns:…`). |
 | **Seeker performance** | The lit habitat scenes (painted plate, light shafts, motes, vignette, contact shadows, colour bounce) hold **120 FPS on the Seeker with 12 creatures + the SPØR companion** (release build, 5 s windows: 120.4, 120.4, 120.0, 120.2, 120.2; 8 ms frames). See [the perf notes](apps/wild-mobile/docs/design/README.md#run-3-lit-scenes-on-the-seeker). |
 | **Android asset links** | `https://spor-wild.vercel.app/.well-known/assetlinks.json` vouches for `com.spor.wild` (release cert) and `com.spor.wild.dev`, so wallets can verify the app's identity. |
 
@@ -69,7 +73,7 @@ All market data comes from CoinGecko's on-chain (GeckoTerminal) API, called **se
 
 **You need:** an Android phone (a Solana Seeker is ideal) or an emulator, and for the wallet features a Mobile Wallet Adapter wallet: Seed Vault on Seeker, Phantom or Solflare, or the MWA Fake Wallet on an emulator.
 
-1. Get the APK: `spor-wild-release.apk` from the `v1.0.0-hackathon` GitHub Release (with its `.sha256`), or build it (below).
+1. Download [`spor-wild-release.apk`](https://github.com/DjuraArchaeoloper/spore-seeker-zero/releases/download/v1.0.0-longtail-hackathon/spor-wild-release.apk) from the GitHub Release [`v1.0.0-longtail-hackathon`](https://github.com/DjuraArchaeoloper/spore-seeker-zero/releases/tag/v1.0.0-longtail-hackathon) and check it against the `.sha256` next to it (`0c75aaa6…80b1e1`). Or build it yourself (below).
 2. Turn on USB debugging (Settings → About → tap Build number 7 times → Developer options → USB debugging), then run:
    ```powershell
    adb install -r spor-wild-release.apk
@@ -144,6 +148,8 @@ npm run dev --workspace @spore/wild
 npm test --workspace @spore/wild
 ```
 
+The server suite is 65 tests, all passing on 2026-12-07 (node:test), including the seal (6), Show to a friend (3) and guest-limit tests. The app is checked with `npx tsc --noEmit` and ESLint in `apps/wild-mobile`.
+
 **App**, [`apps/wild-mobile/.env.example`](apps/wild-mobile/.env.example). The build scripts set these:
 
 ```powershell
@@ -163,7 +169,8 @@ The release script signs with a keystore kept **outside the repo** (`%USERPROFIL
 ## Known limitations
 
 - **Android only.** Mobile Wallet Adapter has no iOS equivalent. The game runs on Solana **devnet**: the seal and wallet sign-in use devnet, while SGT and companion checks read mainnet.
-- **World-first seal needs a funded fee payer.** If the devnet fee payer runs dry, the app says sealing is "resting" and the world first is kept, to be sealed later. The public devnet RPC faucet is closed, so top it up at faucet.solana.com.
+- **The Seeker Wallet blocks the devnet seal.** Its scam protection rejects the seal transaction ("Scam site detected"; the app shows "No seal this time. Your world first is still yours."). Sign-in and Save work with the Seeker Wallet. The seal works with the MWA Fake Wallet, and should with other wallets that sign devnet transactions. WILD never switches the seal to mainnet.
+- **World-first seal needs a funded fee payer.** The devnet fee payer holds 1 SOL; a seal costs 10,000 lamports (two signatures), so about 100 seals per 0.001 SOL. If it ever runs dry, the app says sealing is "resting" and the world first is kept, to be sealed later. The public devnet RPC faucet is closed, so top it up at faucet.solana.com.
 - **Market freshness.** Habitats refresh about every 30 minutes on demand, plus a daily pre-warm. If CoinGecko is unreachable and nothing under 24 h old is cached, habitats show "last seen" or an honest "the wild is quiet" message, never invented creatures.
 - **Guest explorers live on the device** until saved to a wallet. Uninstalling an unsaved explorer loses its album.
 - **The MWA Fake Wallet** (emulator testing) issues a new account per fresh authorization. WILD reuses the cached authorization so save, remove and seal stay on one account.

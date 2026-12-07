@@ -21,6 +21,6 @@ for ($i = 0; $i -lt $Rounds; $i++) {
   $focus = Focus
   if ($focus -match 'com.spor.wild') { 'back in WILD'; break }
   if ($focus -match 'ResolverActivity') { "chooser: $(TapLabel @('Fake Wallet app')) / $(Start-Sleep 1; TapLabel @('Just once'))"; continue }
-  if ($focus -match 'fakewallet') { "wallet: $(TapLabel @('SIGN IN', 'AUTHORIZE'))"; continue }
+  if ($focus -match 'fakewallet') { "wallet: $(TapLabel @('SIGN IN', 'AUTHORIZE', 'SIGN', 'APPROVE', 'SIGN TRANSACTION'))"; continue }
   "waiting ($focus)"
 }
