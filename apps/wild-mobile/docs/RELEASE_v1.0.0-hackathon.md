@@ -8,11 +8,11 @@ Every Solana token is a creature. Catch them on your Seeker.
 | --- | --- |
 | Package | `com.spor.wild`, version 1.0.0 (versionCode 1) |
 | ABIs | arm64-v8a (Seeker, phones), x86_64 (emulators) |
-| Size | APK_SIZE |
-| SHA-256 | `APK_SHA256` |
+| Size | 64076442 bytes (61.1 MiB) |
+| SHA-256 | `0c75aaa6bc976dacef72b2626faa17b14c089608bc166b731a11654a2b80b1e1` |
 | Signing cert SHA-256 | `28:95:92:E1:A2:29:41:1A:98:BE:01:20:38:28:DA:E3:3D:EB:E7:2A:AD:78:F6:7D:6B:00:5B:26:AD:63:2D:24` |
 | Server | https://spor-wild.vercel.app (production) |
-| Source | branch `feat/wild-mobile`, commit COMMIT |
+| Source | branch `feat/wild-mobile`, commit `178b87d` |
 
 ## What's in it
 
