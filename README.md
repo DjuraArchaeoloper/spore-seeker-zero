@@ -16,7 +16,6 @@ SPØR WILD turns live Solana market data into a creature-collecting game. Four h
   <img src="apps/wild-mobile/docs/screens/run3/catch-storm.png" alt="Storm Belt habitat with today's biggest movers" width="200" />
   <img src="apps/wild-mobile/docs/screens/run3/reveal-world-first.png" alt="World-first reveal with stamp and foil" width="200" />
   <img src="apps/wild-mobile/docs/screens/run3/friend-qr.png" alt="Show a creature to a friend as a QR code" width="200" />
-  <img src="apps/wild-mobile/docs/screens/run3/welcome.png" alt="Welcome screen" width="200" />
 </p>
 
 - **Android app:** [`apps/wild-mobile`](apps/wild-mobile). Expo SDK 58, React Native, Skia, Mobile Wallet Adapter. Release package `com.spor.wild`.
@@ -38,7 +37,7 @@ This repository already held SPØR (Seeker Zero): `apps/mobile`, `apps/api`, `ap
 
 To list the commits: `git log --oneline a76aae4^..HEAD` (mobile, from the template) and `git log --oneline --since=2026-12-01` (everything in the window). Nothing in `apps/mobile`, `apps/api`, `apps/web` or `programs/` was changed for WILD.
 
-## How the CoinGecko API is used
+## How Coingecko API is used
 
 All market data comes from CoinGecko's on-chain (GeckoTerminal) API, called **server-side only**. The key never reaches the app or the web bundle.
 
